@@ -1128,7 +1128,7 @@ async function processPdfTools(){
     }
    }
    const firstPass={dpi:estimatedDpi,q:estimatedQuality};
-   const fallbackPass={dpi:Math.max(30,Math.min(estimatedDpi,Math.floor(estimatedDpi*.82))),q:Math.max(.10,Math.min(estimatedQuality-.06,estimatedQuality*.88))};
+   const fallbackPass={dpi:Math.max(30,Math.min(estimatedDpi,Math.floor(estimatedDpi*.82))),q:customQualityValue>0?estimatedQuality:Math.max(.10,Math.min(estimatedQuality-.06,estimatedQuality*.88))};
    const passes=targetBytes
     ?(firstPass.dpi===fallbackPass.dpi&&firstPass.q===fallbackPass.q?[firstPass]:[firstPass,fallbackPass])
     :[{dpi:settings.dpi,q:settings.quality}];
@@ -1168,7 +1168,7 @@ async function processPdfTools(){
     const saved=await out.save({useObjectStreams:true});
     const blob=new Blob([saved],{type:"application/pdf"});
     if(blob.size<bestSize){bestBlob=blob;bestSize=blob.size;usedDpi=p.dpi;usedQuality=p.q}
-    if(!targetBytes||blob.size<=targetBytes)break;
+    if(!targetBytes||blob.size<=targetBytes){if(targetBytes){progressDone=progressTotal;updatePdfProgress(progressDone,progressTotal,pdf.numPages,pdf.numPages,pdf.numPages,passes.length,passes.length)}break;}
    }
    if(!bestBlob)throw new Error("Compression did not produce a PDF.");
    finishPdfProgress("COMPLETE");
