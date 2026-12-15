@@ -1081,7 +1081,7 @@ async function processPdfTools(){
    const data=new Uint8Array(await file.arrayBuffer());
    const pdf=await pdfjs.getDocument({data}).promise;
    if(pdf.numPages>1000)throw new Error("This PDF has more than 1,000 pages. The maximum supported size is 1,000 pages.");
-   const pageBatchSize=10;
+   const pageBatchSize=(navigator.deviceMemory&&navigator.deviceMemory<=4)?5:10;
    const preset=$("pdfCompressionPreset")?.value||"ebook";
    const presetSettings={ultra30:{dpi:30,quality:.28},ultra40:{dpi:40,quality:.34},ultra50:{dpi:50,quality:.42},screen:{dpi:72,quality:.62},ebook:{dpi:110,quality:.76},balanced:{dpi:144,quality:.84},print:{dpi:180,quality:.9},photo:{dpi:200,quality:.91},press:{dpi:300,quality:.93}};
    const customDpiValue=Number($("pdfCustomDpi")?.value)||0;
@@ -1094,8 +1094,44 @@ async function processPdfTools(){
    const targetMB=Math.max(0,Number($("pdfTargetMB")?.value)||0);
    const targetBytes=targetMB>0?targetMB*1024*1024:0;
    let bestBlob=null,bestSize=Infinity,usedDpi=settings.dpi,usedQuality=settings.quality;
-   const fallbackDpis=[settings.dpi,300,200,180,150,144,110,96,72,50,40,30].filter((dpi,index,all)=>dpi<=settings.dpi&&all.indexOf(dpi)===index);
-   const passes=targetBytes?fallbackDpis.map((dpi,index)=>({dpi,q:customQualityValue>0?settings.quality:index===0?settings.quality:Math.max(.10,Math.min(settings.quality-.04,.25+(dpi/600)*.45))})):[{dpi:settings.dpi,q:settings.quality}];
+   // Estimate output size from representative pages before committing to a full-document pass.
+   // Sampling is skipped for small PDFs, where the extra render would cost more than it saves.
+   let estimatedDpi=settings.dpi,estimatedQuality=settings.quality,sampleEstimate=0;
+   if(targetBytes&&pdf.numPages>20){
+    setStatus("Estimating compression from sample pages…");
+    const samplePages=[1,Math.ceil(pdf.numPages/2),pdf.numPages].filter((v,i,a)=>a.indexOf(v)===i);
+    let sampleBytes=0;
+    for(const pageNumber of samplePages){
+     let sampleCanvas=null,samplePage=null;
+     try{
+      samplePage=await pdf.getPage(pageNumber);
+      const sampleViewport=samplePage.getViewport({scale:settings.dpi/72});
+      if(sampleViewport.width*sampleViewport.height>40000000)throw new Error("A sample page exceeds the 40-megapixel safety limit. Choose a lower DPI.");
+      sampleCanvas=document.createElement("canvas");
+      sampleCanvas.width=Math.max(1,Math.ceil(sampleViewport.width));sampleCanvas.height=Math.max(1,Math.ceil(sampleViewport.height));
+      const sampleCtx=sampleCanvas.getContext("2d",{alpha:false});
+      if(!sampleCtx)throw new Error("Canvas is unavailable in this browser.");
+      sampleCtx.fillStyle="#ffffff";sampleCtx.fillRect(0,0,sampleCanvas.width,sampleCanvas.height);
+      await samplePage.render({canvasContext:sampleCtx,viewport:sampleViewport}).promise;
+      const sampleJpg=await new Promise((resolve,reject)=>sampleCanvas.toBlob(b=>b?resolve(b):reject(new Error("Could not encode a sample PDF page.")),"image/jpeg",settings.quality));
+      sampleBytes+=sampleJpg.size;
+     }finally{
+      if(sampleCanvas){sampleCanvas.width=1;sampleCanvas.height=1;}
+      if(samplePage)samplePage.cleanup();
+     }
+    }
+    sampleEstimate=Math.ceil((sampleBytes/samplePages.length)*pdf.numPages*1.04);
+    if(sampleEstimate>targetBytes){
+     const ratio=Math.sqrt(targetBytes/sampleEstimate);
+     estimatedDpi=Math.max(30,Math.min(settings.dpi,Math.floor(settings.dpi*ratio*.96)));
+     if(customQualityValue===0)estimatedQuality=Math.max(.16,Math.min(settings.quality,settings.quality*Math.max(.68,Math.sqrt(targetBytes/sampleEstimate))));
+    }
+   }
+   const firstPass={dpi:estimatedDpi,q:estimatedQuality};
+   const fallbackPass={dpi:Math.max(30,Math.min(estimatedDpi,Math.floor(estimatedDpi*.82))),q:Math.max(.10,Math.min(estimatedQuality-.06,estimatedQuality*.88))};
+   const passes=targetBytes
+    ?(firstPass.dpi===fallbackPass.dpi&&firstPass.q===fallbackPass.q?[firstPass]:[firstPass,fallbackPass])
+    :[{dpi:settings.dpi,q:settings.quality}];
    let progressDone=0,attemptedPasses=0;const progressTotal=pdf.numPages*passes.length;beginPdfProgress(pdf.numPages,passes.length);
    for(let pass=0;pass<passes.length;pass++){
     attemptedPasses++;
@@ -1140,7 +1176,7 @@ async function processPdfTools(){
    outputName=file.name.replace(/\.pdf$/i,"")+(targetBytes?"-compressed-target":"-compressed")+".pdf";
    const reduction=Math.round((1-bestBlob.size/file.size)*100);
    const reached=!targetBytes||bestBlob.size<=targetBytes;
-   showResult(`Original: ${formatBytes(file.size)} · Output: ${formatBytes(bestBlob.size)} · ${reduction>0?reduction+"% smaller":reduction<0?Math.abs(reduction)+"% larger":"same size"}. ${targetBytes?(reached?"Target reached.":"Target not reached; this is the smallest attempted output."):""} Render: ${usedDpi} DPI · JPEG quality ${Math.round(usedQuality*100)}% · ${attemptedPasses} optimization pass(es) attempted. Note: processed in 10-page render batches; temporary canvas memory is released between pages. Pages are rasterized, so text and interactive elements may no longer be selectable. Large 1,000-page jobs can still exceed available device memory because the final PDF must be assembled in browser memory.`);
+   showResult(`Original: ${formatBytes(file.size)} · Output: ${formatBytes(bestBlob.size)} · ${reduction>0?reduction+"% smaller":reduction<0?Math.abs(reduction)+"% larger":"same size"}. ${targetBytes?(reached?"Target reached.":"Target not reached; this is the smallest attempted output."):""} Render: ${usedDpi} DPI · JPEG quality ${Math.round(usedQuality*100)}% · ${attemptedPasses} optimization pass(es) attempted. Note: processed in adaptive render batches; a representative-page size estimate was used when applicable, and temporary canvas memory is released between pages. Pages are rasterized, so text and interactive elements may no longer be selectable. Large 1,000-page jobs can still exceed available device memory because the final PDF must be assembled in browser memory.`);
   }else{
    const PDFLib=await loadPdfLib(),data=new Uint8Array(await file.arrayBuffer());
    const doc=await PDFLib.PDFDocument.load(data,{updateMetadata:false});
