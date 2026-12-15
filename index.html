@@ -1057,7 +1057,8 @@ async function processPdfTools(){
    const pdfjs=await loadPdfJs(),PDFLib=await loadPdfLib();
    const data=new Uint8Array(await file.arrayBuffer());
    const pdf=await pdfjs.getDocument({data}).promise;
-   if(pdf.numPages>120)throw new Error("This PDF has more than 120 pages. Please split it into smaller files first.");
+   if(pdf.numPages>1000)throw new Error("This PDF has more than 1,000 pages. The maximum supported size is 1,000 pages.");
+   const pageBatchSize=10;
    const preset=$("pdfCompressionPreset")?.value||"ebook";
    const presetSettings={screen:{dpi:72,quality:.62},ebook:{dpi:110,quality:.76},balanced:{dpi:144,quality:.84},print:{dpi:180,quality:.9},photo:{dpi:200,quality:.91},press:{dpi:300,quality:.93}};
    const customDpiValue=Number($("pdfCustomDpi")?.value)||0;
@@ -1071,22 +1072,33 @@ async function processPdfTools(){
    const passes=targetBytes?fallbackDpis.map((dpi,index)=>({dpi,q:index===0?settings.quality:Math.max(.42,Math.min(settings.quality-.04,.48+(dpi/600)*.40))})):[{dpi:settings.dpi,q:settings.quality}];
    for(let pass=0;pass<passes.length;pass++){
     const p=passes[pass],out=await PDFLib.PDFDocument.create();
-    for(let i=1;i<=pdf.numPages;i++){
-     setStatus(`Compressing page ${i} of ${pdf.numPages} · pass ${pass+1}`);
-     const page=await pdf.getPage(i),viewport=page.getViewport({scale:p.dpi/72});
-     if(viewport.width*viewport.height>40000000)throw new Error("This page exceeds the 40-megapixel safety limit. Choose a lower DPI, especially on a phone.");
-     const canvas=document.createElement("canvas");
-     canvas.width=Math.max(1,Math.ceil(viewport.width));canvas.height=Math.max(1,Math.ceil(viewport.height));
-     const ctx=canvas.getContext("2d",{alpha:false});
-     if(!ctx)throw new Error("Canvas is unavailable in this browser.");
-     ctx.fillStyle="#ffffff";ctx.fillRect(0,0,canvas.width,canvas.height);
-     await page.render({canvasContext:ctx,viewport}).promise;
-     const jpg=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error("Could not encode a PDF page.")),"image/jpeg",p.q));
-     const bytes=new Uint8Array(await jpg.arrayBuffer()),image=await out.embedJpg(bytes);
-     const originalView=page.getViewport({scale:1});
-     const outPage=out.addPage([originalView.width,originalView.height]);
-     outPage.drawImage(image,{x:0,y:0,width:originalView.width,height:originalView.height});
-     canvas.width=1;canvas.height=1;
+    for(let batchStart=1;batchStart<=pdf.numPages;batchStart+=pageBatchSize){
+     const batchEnd=Math.min(pdf.numPages,batchStart+pageBatchSize-1);
+     setStatus(`Compressing pages ${batchStart}–${batchEnd} of ${pdf.numPages} · pass ${pass+1}`);
+     for(let i=batchStart;i<=batchEnd;i++){
+      let canvas=null,page=null;
+      try{
+       page=await pdf.getPage(i);
+       const viewport=page.getViewport({scale:p.dpi/72});
+       if(viewport.width*viewport.height>40000000)throw new Error(`Page ${i} exceeds the 40-megapixel safety limit. Choose a lower DPI, especially on a phone.`);
+       canvas=document.createElement("canvas");
+       canvas.width=Math.max(1,Math.ceil(viewport.width));canvas.height=Math.max(1,Math.ceil(viewport.height));
+       const ctx=canvas.getContext("2d",{alpha:false});
+       if(!ctx)throw new Error("Canvas is unavailable in this browser.");
+       ctx.fillStyle="#ffffff";ctx.fillRect(0,0,canvas.width,canvas.height);
+       await page.render({canvasContext:ctx,viewport}).promise;
+       const jpg=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error(`Could not encode PDF page ${i}.`)),"image/jpeg",p.q));
+       const bytes=new Uint8Array(await jpg.arrayBuffer()),image=await out.embedJpg(bytes);
+       const originalView=page.getViewport({scale:1});
+       const outPage=out.addPage([originalView.width,originalView.height]);
+       outPage.drawImage(image,{x:0,y:0,width:originalView.width,height:originalView.height});
+      }finally{
+       if(canvas){canvas.width=1;canvas.height=1;}
+       if(page)page.cleanup();
+      }
+     }
+     // Yield between small batches so mobile browsers can update progress and reclaim temporary render memory.
+     await new Promise(resolve=>setTimeout(resolve,0));
     }
     const saved=await out.save({useObjectStreams:true});
     const blob=new Blob([saved],{type:"application/pdf"});
@@ -1098,7 +1110,7 @@ async function processPdfTools(){
    outputName=file.name.replace(/\.pdf$/i,"")+(targetBytes?"-compressed-target":"-compressed")+".pdf";
    const reduction=Math.round((1-bestBlob.size/file.size)*100);
    const reached=!targetBytes||bestBlob.size<=targetBytes;
-   showResult(`Original: ${formatBytes(file.size)} · Output: ${formatBytes(bestBlob.size)} · ${reduction>0?reduction+"% smaller":reduction<0?Math.abs(reduction)+"% larger":"same size"}. ${targetBytes?(reached?"Target reached.":"Target not reached; this is the smallest attempted output."):""} Render: ${usedDpi} DPI · JPEG quality ${Math.round(usedQuality*100)}%. Note: pages are rasterized; text and interactive elements may no longer be selectable.`);
+   showResult(`Original: ${formatBytes(file.size)} · Output: ${formatBytes(bestBlob.size)} · ${reduction>0?reduction+"% smaller":reduction<0?Math.abs(reduction)+"% larger":"same size"}. ${targetBytes?(reached?"Target reached.":"Target not reached; this is the smallest attempted output."):""} Render: ${usedDpi} DPI · JPEG quality ${Math.round(usedQuality*100)}%. Note: processed in 10-page render batches; temporary canvas memory is released between pages. Pages are rasterized, so text and interactive elements may no longer be selectable. Large 1,000-page jobs can still exceed available device memory because the final PDF must be assembled in browser memory.`);
   }else{
    const PDFLib=await loadPdfLib(),data=new Uint8Array(await file.arrayBuffer());
    const doc=await PDFLib.PDFDocument.load(data,{updateMetadata:false});
