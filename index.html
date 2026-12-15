@@ -584,6 +584,8 @@ const CATEGORIES = [
  ["Image to PDF","Convert the selected image to a PDF locally.","pdf"],
  ["Multiple Images to PDF","Create a multi-page PDF from selected images.","multipdf"],
  ["PDF Page to Image","Convert a selected PDF page to PNG or JPG in your browser.","pdf2img"],
+ ["PDF Compressor","Reduce PDF file size with browser-based image optimization.","pdfcompress"],
+ ["PDF Page Size Changer","Resize PDF pages to A4, A3, A5, Letter, Legal or custom dimensions.","pdfpagesize"],
  ["Download Images as ZIP","Package selected original images into a ZIP archive.","sourcezip"],
  ["Format & Metadata Inspector","Inspect image dimensions, MIME type and size.","inspect"]
  ]}
@@ -642,12 +644,14 @@ function renderAllToolsDropdown(){
  select.value=currentTool.name;
  select.onchange=()=>{const chosen=allTools.find(t=>t.name===select.value);if(chosen)selectTool(chosen)};
 }
-function selectTool(t){currentTool=t;if(window.pixelToolkitTrack)window.pixelToolkitTrack("tool_select",{tool_name:t.name,tool_mode:t.mode}); if($("allToolsSelect"))$("allToolsSelect").value=t.name; if(t.mode==="pdf2img"&&!sourceFile){$("dropZone").classList.add("hidden");$("editor").classList.remove("hidden");document.querySelector(".preview-panel").classList.add("hidden");}else if(t.mode!=="pdf2img"){document.querySelector(".preview-panel").classList.remove("hidden");if(!sourceFile){$("editor").classList.add("hidden");$("dropZone").classList.remove("hidden");}} $("selectedToolTitle").textContent=t.name;$("selectedToolDescription").textContent=t.desc;setStatus(t.mode==="advanced"?"Needs module":"Ready");$("resultBox").classList.add("hidden");$("downloadButton").disabled=!outputBlob;renderControls();renderGrid(null,search.value);window.scrollTo({top:$("workspace").offsetTop-75,behavior:"smooth"});}
+function selectTool(t){currentTool=t;const isPdfTool=["pdf2img","pdfcompress","pdfpagesize"].includes(t.mode);if(window.pixelToolkitTrack)window.pixelToolkitTrack("tool_select",{tool_name:t.name,tool_mode:t.mode}); if($("allToolsSelect"))$("allToolsSelect").value=t.name; if(isPdfTool){$("dropZone").classList.add("hidden");$("editor").classList.remove("hidden");document.querySelector(".preview-panel").classList.add("hidden");}else{document.querySelector(".preview-panel").classList.remove("hidden");if(!sourceFile){$("editor").classList.add("hidden");$("dropZone").classList.remove("hidden");}} $("selectedToolTitle").textContent=t.name;$("selectedToolDescription").textContent=t.desc;setStatus(t.mode==="advanced"?"Needs module":"Ready");$("resultBox").classList.add("hidden");$("downloadButton").disabled=!outputBlob;renderControls();renderGrid(null,search.value);window.scrollTo({top:$("workspace").offsetTop-75,behavior:"smooth"});}
 function field(label,id,value,type="number",extra=""){return `<div class="field"><label for="${id}">${label}</label><input id="${id}" type="${type}" value="${value}" ${extra}></div>`}
 function selectField(label,id,opts){return `<div class="field"><label for="${id}">${label}</label><select id="${id}">${opts.map(o=>`<option value="${o[0]}">${o[1]}</option>`).join("")}</select></div>`}
 function renderControls(){let m=currentTool.mode,html="";
 if(m==="advanced"){html=`<p class="danger"><strong>Additional module required.</strong></p><p class="notice">This particular tool still needs a dedicated library or model.</p>`}
 else if(m==="pdf2img"){html=`<div class="field"><label for="pdfInput">Choose a PDF file</label><input id="pdfInput" type="file" accept="application/pdf,.pdf"><small>PDF pages are rendered on this device. Internet is needed to load PDF.js.</small></div>`+field("Page number","pdfPage",1)+selectField("Output format","pdfImageFormat",[["image/png","PNG"],["image/jpeg","JPG"]])+field("Render scale (1–3)","pdfScale",2)+`<p class="notice">Higher scale gives a sharper image but uses more phone memory.</p>`}
+else if(m==="pdfcompress"){html=`<div class="field"><label for="pdfCompressInput">Choose a PDF file</label><input id="pdfCompressInput" type="file" accept="application/pdf,.pdf"><small>PDF is processed locally in this browser. Internet is needed only to load the open-source PDF libraries.</small></div>`+selectField("Compression preset","pdfCompressionPreset",[["screen","Smallest file · 72 DPI"],["ebook","Balanced · 110 DPI"],["balanced","Higher quality · 144 DPI"],["print","Print quality · 180 DPI"]])+field("Target maximum size (MB, optional)","pdfTargetMB",0,"number",'min="0" step="0.1"')+`<p class="notice">A target is an attempt, not a guarantee. This mode rasterizes pages to reduce size; selectable text, links, forms and vector details may be flattened. Keep the original.</p>`}
+else if(m==="pdfpagesize"){html=`<div class="field"><label for="pdfResizeInput">Choose a PDF file</label><input id="pdfResizeInput" type="file" accept="application/pdf,.pdf"><small>PDF pages are resized locally in your browser.</small></div>`+selectField("New page size","pdfPagePreset",[["A4","A4 · 210 × 297 mm"],["A3","A3 · 297 × 420 mm"],["A5","A5 · 148 × 210 mm"],["Letter","US Letter · 8.5 × 11 in"],["Legal","US Legal · 8.5 × 14 in"],["custom","Custom size"]])+selectField("Orientation","pdfOrientation",[["auto","Keep original orientation"],["portrait","Portrait"],["landscape","Landscape"]])+field("Custom width (mm)","pdfCustomWidth",210,"number",'min="10" max="2000" step="1"')+field("Custom height (mm)","pdfCustomHeight",297,"number",'min="10" max="2000" step="1"')+selectField("Fit original content","pdfFitMode",[["contain","Fit and center (no crop)"],["stretch","Stretch to fill page"]])+`<p class="notice">The page boxes and page content are resized to the chosen dimensions. Complex annotations, forms and unusual PDFs should be checked after download.</p>`}
 else if(m==="bgremove"){html=field("Background color to remove","removeColor","#ffffff","color")+field("Color tolerance (0–180)","tolerance",45)+`<p class="notice">Best for plain backgrounds; not AI subject segmentation.</p>`}
 else if(m==="upscale"){html=selectField("Scale factor","scaleFactor",[["2","2×"],["3","3×"]])+`<p class="notice">Canvas interpolation enlarges pixels; it does not invent AI detail.</p>`}
 else if(m==="enhance"){html=field("Brightness (%)","brightness",105,"range",'min="50" max="150"')+field("Contrast (%)","contrast",110,"range",'min="50" max="180"')+field("Saturation (%)","saturation",110,"range",'min="0" max="200"')}
@@ -1023,8 +1027,112 @@ async function processPdfPageToImage(){
  showResult(`Converted PDF page ${pageNum} of ${pdf.numPages} to ${ext.toUpperCase()}. Output size: ${formatBytes(outputBlob.size)}.`);
  $("downloadButton").disabled=false;$("downloadButton").textContent="Download output";setStatus("Done");
 }
+
+async function loadPdfLib(){
+ if(window.PDFLib)return window.PDFLib;
+ await new Promise((resolve,reject)=>{
+  const script=document.createElement("script");
+  script.src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js";
+  script.onload=resolve;
+  script.onerror=()=>reject(new Error("PDF editing library could not load. Check your internet connection and retry."));
+  document.head.appendChild(script);
+ });
+ if(!window.PDFLib)throw new Error("PDF editing library did not initialize.");
+ return window.PDFLib;
+}
+function pdfFileSizeCheck(file){
+ if(!file)throw new Error("Choose a PDF file first.");
+ if(file.size>100*1024*1024)throw new Error("This PDF is over 100 MB. For mobile processing, please choose a smaller file.");
+ if(file.type&&file.type!=="application/pdf"&&!/\.pdf$/i.test(file.name||""))throw new Error("Please select a PDF file.");
+}
+async function processPdfTools(){
+ const mode=currentTool.mode;
+ const inputId=mode==="pdfcompress"?"pdfCompressInput":"pdfResizeInput";
+ const file=$(inputId)?.files?.[0];
+ try{
+  pdfFileSizeCheck(file);
+  $("processButton").disabled=true;
+  setStatus("Loading PDF libraries…");
+  if(mode==="pdfcompress"){
+   const pdfjs=await loadPdfJs(),PDFLib=await loadPdfLib();
+   const data=new Uint8Array(await file.arrayBuffer());
+   const pdf=await pdfjs.getDocument({data}).promise;
+   if(pdf.numPages>120)throw new Error("This PDF has more than 120 pages. Please split it into smaller files first.");
+   const preset=$("pdfCompressionPreset")?.value||"ebook";
+   const settings={screen:{dpi:72,quality:.62},ebook:{dpi:110,quality:.76},balanced:{dpi:144,quality:.84},print:{dpi:180,quality:.9}}[preset]||{dpi:110,quality:.76};
+   const targetMB=Math.max(0,Number($("pdfTargetMB")?.value)||0);
+   const targetBytes=targetMB>0?targetMB*1024*1024:0;
+   let bestBlob=null,bestSize=Infinity,usedDpi=settings.dpi,usedQuality=settings.quality;
+   const passes=targetBytes?[{dpi:settings.dpi,q:settings.quality},{dpi:Math.min(settings.dpi,110),q:.68},{dpi:96,q:.58},{dpi:72,q:.48}]:[{dpi:settings.dpi,q:settings.quality}];
+   for(let pass=0;pass<passes.length;pass++){
+    const p=passes[pass],out=await PDFLib.PDFDocument.create();
+    for(let i=1;i<=pdf.numPages;i++){
+     setStatus(`Compressing page ${i} of ${pdf.numPages} · pass ${pass+1}`);
+     const page=await pdf.getPage(i),viewport=page.getViewport({scale:p.dpi/72});
+     if(viewport.width*viewport.height>18000000)throw new Error("A page is too large for available browser memory. Choose a lower compression preset.");
+     const canvas=document.createElement("canvas");
+     canvas.width=Math.max(1,Math.ceil(viewport.width));canvas.height=Math.max(1,Math.ceil(viewport.height));
+     const ctx=canvas.getContext("2d",{alpha:false});
+     if(!ctx)throw new Error("Canvas is unavailable in this browser.");
+     ctx.fillStyle="#ffffff";ctx.fillRect(0,0,canvas.width,canvas.height);
+     await page.render({canvasContext:ctx,viewport}).promise;
+     const jpg=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error("Could not encode a PDF page.")),"image/jpeg",p.q));
+     const bytes=new Uint8Array(await jpg.arrayBuffer()),image=await out.embedJpg(bytes);
+     const originalView=page.getViewport({scale:1});
+     const outPage=out.addPage([originalView.width,originalView.height]);
+     outPage.drawImage(image,{x:0,y:0,width:originalView.width,height:originalView.height});
+     canvas.width=1;canvas.height=1;
+    }
+    const saved=await out.save({useObjectStreams:true});
+    const blob=new Blob([saved],{type:"application/pdf"});
+    if(blob.size<bestSize){bestBlob=blob;bestSize=blob.size;usedDpi=p.dpi;usedQuality=p.q}
+    if(!targetBytes||blob.size<=targetBytes)break;
+   }
+   if(!bestBlob)throw new Error("Compression did not produce a PDF.");
+   outputBlob=bestBlob;
+   outputName=file.name.replace(/\.pdf$/i,"")+(targetBytes?"-compressed-target":"-compressed")+".pdf";
+   const reduction=Math.round((1-bestBlob.size/file.size)*100);
+   const reached=!targetBytes||bestBlob.size<=targetBytes;
+   showResult(`Original: ${formatBytes(file.size)} · Output: ${formatBytes(bestBlob.size)} · ${reduction>0?reduction+"% smaller":reduction<0?Math.abs(reduction)+"% larger":"same size"}. ${targetBytes?(reached?"Target reached.":"Target not reached; this is the smallest attempted output."):""} Render: ${usedDpi} DPI · JPEG quality ${Math.round(usedQuality*100)}%. Note: pages are rasterized; text and interactive elements may no longer be selectable.`);
+  }else{
+   const PDFLib=await loadPdfLib(),data=new Uint8Array(await file.arrayBuffer());
+   const doc=await PDFLib.PDFDocument.load(data,{updateMetadata:false});
+   const preset=$("pdfPagePreset")?.value||"A4";
+   const sizes={A4:[595.276,841.89],A3:[841.89,1190.55],A5:[419.53,595.28],Letter:[612,792],Legal:[612,1008]};
+   let [targetW,targetH]=preset==="custom"?[(Number($("pdfCustomWidth")?.value)||210)*72/25.4,(Number($("pdfCustomHeight")?.value)||297)*72/25.4]:sizes[preset]||sizes.A4;
+   if(targetW<28||targetH<28||targetW>6000||targetH>6000)throw new Error("Custom dimensions must be between 10 mm and 2,000 mm.");
+   const orientation=$("pdfOrientation")?.value||"auto",fit=$("pdfFitMode")?.value||"contain";
+   for(const [index,page] of doc.getPages().entries()){
+    setStatus(`Resizing page ${index+1} of ${doc.getPageCount()}…`);
+    const old=page.getSize();
+    let w=targetW,h=targetH;
+    if(orientation==="auto"){if(old.width>old.height&&w<h)[w,h]=[h,w];else if(old.width<=old.height&&w>h)[w,h]=[h,w]}
+    else if(orientation==="landscape"&&w<h)[w,h]=[h,w];
+    else if(orientation==="portrait"&&w>h)[w,h]=[h,w];
+    if(fit==="stretch"){page.scaleContent(w/old.width,h/old.height);page.setSize(w,h)}
+    else{
+     const scale=Math.min(w/old.width,h/old.height);
+     const dx=(w-old.width*scale)/2,dy=(h-old.height*scale)/2;
+     page.scaleContent(scale,scale);page.translateContent(dx,dy);page.setSize(w,h);
+    }
+   }
+   const saved=await doc.save({useObjectStreams:true});
+   outputBlob=new Blob([saved],{type:"application/pdf"});
+   outputName=file.name.replace(/\.pdf$/i,"")+"-resized.pdf";
+   showResult(`Resized ${doc.getPageCount()} page(s). Original: ${formatBytes(file.size)} · Output: ${formatBytes(outputBlob.size)}. Download and check every page before printing or submitting.`);
+  }
+  $("downloadButton").disabled=false;$("downloadButton").textContent="Download PDF";
+  setStatus("Done");
+  if(window.pixelToolkitTrack)window.pixelToolkitTrack("pdf_process",{tool_name:currentTool.name,tool_mode:mode});
+ }catch(err){
+  showResult("Could not process PDF: "+(err?.message||"unknown error"));
+  setStatus("Error");
+ }finally{$("processButton").disabled=false}
+}
+
 async function processImage(){
  const m=currentTool.mode;
+ if(m==="pdfcompress"||m==="pdfpagesize"){await processPdfTools();return;}
  if(m==="pdf2img") {setStatus("Loading PDF…");$("processButton").disabled=true;try{await processPdfPageToImage();if(window.pixelToolkitTrack)window.pixelToolkitTrack("image_process",{tool_name:currentTool.name,tool_mode:m})}catch(err){showResult("Could not convert PDF: "+(err?.message||"unknown error"));setStatus("Error")}finally{$("processButton").disabled=false}return;}
  if(!sourceImage||!sourceFile){showResult("Choose an image first.");return}
  if(m==="advanced"){showResult("This tool still needs a dedicated module and is not implemented yet.");return}
@@ -1138,7 +1246,7 @@ try{if((window.screen&&window.screen.width<=600)||/Android|iPhone|iPod|Mobile/i.
 renderAllToolsDropdown();renderNav();renderGrid();renderControls();
 (function selectToolFromUrl(){
  const requested=new URLSearchParams(window.location.search).get("tool");
- const aliases={"image-compressor":"Image Compressor","compress-image-to-20kb":"Compress to Exact KB","passport-photo-resizer":"Passport Photo Resizer","jpg-to-png":"JPG to PNG","image-to-pdf":"Image to PDF"};
+ const aliases={"image-compressor":"Image Compressor","compress-image-to-20kb":"Compress to Exact KB","passport-photo-resizer":"Passport Photo Resizer","jpg-to-png":"JPG to PNG","image-to-pdf":"Image to PDF","pdf-compressor":"PDF Compressor","pdf-page-size-changer":"PDF Page Size Changer"};
  const name=aliases[requested];const match=name&&allTools.find(tool=>tool.name===name);if(match)selectTool(match);
 })();
 
