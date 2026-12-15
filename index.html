@@ -1129,6 +1129,7 @@ async function processPdfTools(){
      // Yield between small batches so mobile browsers can update progress and reclaim temporary render memory.
      await new Promise(resolve=>setTimeout(resolve,0));
     }
+    }
     const saved=await out.save({useObjectStreams:true});
     const blob=new Blob([saved],{type:"application/pdf"});
     if(blob.size<bestSize){bestBlob=blob;bestSize=blob.size;usedDpi=p.dpi;usedQuality=p.q}
