@@ -25,3 +25,6 @@ jobs:
 
       - name: Validate manifest, icons and service worker
         run: node scripts/validate-pwa.mjs
+
+      - name: Validate inline JavaScript syntax
+        run: node scripts/validate-inline-js.mjs
