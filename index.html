@@ -428,6 +428,10 @@ body.dark #guide details > summary:focus-visible {
   margin-top: 16px !important;
 }
 
+
+/* PDF compression live progress panel */
+.pdf-progress{margin:14px 0 4px;padding:16px;border:2px solid var(--primary);border-radius:14px;background:linear-gradient(135deg,rgba(49,87,213,.11),rgba(139,92,246,.08));box-shadow:0 8px 24px rgba(49,87,213,.12)}
+.pdf-progress[hidden]{display:none!important}.pdf-progress-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}.pdf-progress-title{font-size:15px;font-weight:850;color:var(--text)}.pdf-progress-live{font-size:11px;font-weight:800;color:#067647;background:#ecfdf3;border-radius:30px;padding:5px 9px;white-space:nowrap}.pdf-progress-current{font-size:13px;font-weight:750;overflow-wrap:anywhere;margin:7px 0}.pdf-progress-track{height:13px;border-radius:20px;background:var(--border);overflow:hidden;margin:10px 0}.pdf-progress-fill{height:100%;width:0;background:linear-gradient(90deg,#3157d5,#8b5cf6);border-radius:20px;transition:width .2s ease}.pdf-progress-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}.pdf-progress-stat{padding:9px;border:1px solid var(--border);border-radius:9px;background:var(--surface);min-width:0}.pdf-progress-stat small{display:block;color:var(--muted);font-size:10px;font-weight:700}.pdf-progress-stat strong{display:block;font-size:14px;margin-top:3px;overflow-wrap:anywhere}.pdf-progress-warning{margin:12px 0 0;padding:10px;border-radius:9px;background:#fffaeb;border:1px solid #f2d7a1;color:#7a4b00;font-size:12px;font-weight:700;line-height:1.5}.pdf-progress-note{font-size:11px;color:var(--muted);margin:9px 0 0}@media(max-width:480px){.pdf-progress{padding:12px}.pdf-progress-stats{gap:5px}.pdf-progress-stat{padding:7px}.pdf-progress-stat strong{font-size:12px}.pdf-progress-title{font-size:14px}}
 </style>
 
 <link rel="manifest" href="/manifest.webmanifest">
@@ -489,6 +493,18 @@ body.dark #guide details > summary:focus-visible {
           <h3>Settings</h3>
           <div id="toolControls"></div>
           <div class="button-row"><button id="processButton" class="primary-button">Process image</button><button id="resetButton" class="secondary-button">Reset</button></div>
+          <section id="pdfProgress" class="pdf-progress" hidden role="status" aria-live="polite" aria-atomic="false">
+            <div class="pdf-progress-head"><strong class="pdf-progress-title">PDF compression in progress</strong><span class="pdf-progress-live">● PROCESSING</span></div>
+            <div id="pdfProgressCurrent" class="pdf-progress-current">Preparing your PDF…</div>
+            <div class="pdf-progress-track" role="progressbar" aria-label="PDF compression progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="pdfProgressFill" class="pdf-progress-fill"></div></div>
+            <div class="pdf-progress-stats">
+              <div class="pdf-progress-stat"><small>Completed</small><strong id="pdfProgressPercent">0%</strong></div>
+              <div class="pdf-progress-stat"><small>Estimated time left</small><strong id="pdfProgressEta">Calculating…</strong></div>
+              <div class="pdf-progress-stat"><small>Elapsed time</small><strong id="pdfProgressElapsed">0 sec</strong></div>
+            </div>
+            <p class="pdf-progress-warning">Please keep this browser tab open and your device awake until compression finishes. Do not refresh, close this tab, or navigate away; doing so may cancel the process and you may need to start again.</p>
+            <p class="pdf-progress-note">Estimated time updates while pages are processed. Actual time depends on PDF complexity, DPI, device speed and available memory.</p>
+          </section>
           <div id="resultBox" class="result-box hidden"></div>
         </div>
       </div>
@@ -686,6 +702,13 @@ else if(m==="inspect"){html=`<p class="notice">Basic dimensions, MIME type and s
 else{html=`<p class="notice">This operation is not available for the current file or needs additional implementation.</p>`}
 $("toolControls").innerHTML=html;}
 function showResult(msg){$("resultBox").textContent=msg;$("resultBox").classList.remove("hidden")}
+let pdfProgressStartedAt=0,pdfProgressActive=false;
+function formatDuration(seconds){if(!Number.isFinite(seconds)||seconds<0)return "Calculating…";const total=Math.ceil(seconds);if(total<60)return total+" sec";const mins=Math.floor(total/60),secs=total%60;if(mins<60)return mins+" min "+(secs?secs+" sec":"");const hrs=Math.floor(mins/60),remain=mins%60;return hrs+" hr "+(remain?remain+" min":"")}
+function beginPdfProgress(totalPages,totalPasses){pdfProgressStartedAt=Date.now();pdfProgressActive=true;const panel=$("pdfProgress");if(panel){panel.hidden=false;$("pdfProgressCurrent").textContent=`Preparing ${totalPages.toLocaleString()} pages · ${totalPasses} compression pass${totalPasses===1?"":"es"}`;$("pdfProgressFill").style.width="0%";$("pdfProgressPercent").textContent="0%";$("pdfProgressEta").textContent="Calculating…";$("pdfProgressElapsed").textContent="0 sec";panel.querySelector('[role="progressbar"]').setAttribute("aria-valuenow","0");panel.scrollIntoView({behavior:"smooth",block:"center"})}window.addEventListener("beforeunload",warnBeforePdfProgress)}
+function warnBeforePdfProgress(event){if(!pdfProgressActive)return;event.preventDefault();event.returnValue="PDF compression is still running. Leaving this page may cancel the process." ;return event.returnValue}
+function updatePdfProgress(done,total,pageStart,pageEnd,totalPages,pass,totalPasses){const elapsed=(Date.now()-pdfProgressStartedAt)/1000,percent=Math.min(100,Math.floor(done/total*100)),rate=done>0?elapsed/done:0,remaining=rate*(total-done);const panel=$("pdfProgress");if(!panel)return;const current=pageEnd>=pageStart?`Compressing pages ${pageStart}–${pageEnd} of ${totalPages.toLocaleString()} · pass ${pass}/${totalPasses}`:`Finishing compression · pass ${pass}/${totalPasses}`; $("pdfProgressCurrent").textContent=current;$("pdfProgressFill").style.width=percent+"%";$("pdfProgressPercent").textContent=percent+"%";$("pdfProgressEta").textContent=done<3?"Calculating…":formatDuration(remaining);$("pdfProgressElapsed").textContent=formatDuration(elapsed);panel.querySelector('[role="progressbar"]').setAttribute("aria-valuenow",String(percent));}
+function finishPdfProgress(message){pdfProgressActive=false;window.removeEventListener("beforeunload",warnBeforePdfProgress);const panel=$("pdfProgress");if(!panel)return;const live=panel.querySelector(".pdf-progress-live");if(live){live.textContent=message||"COMPLETE";live.style.color=message==="ERROR"?"#b42318":"#067647";}if(message==="COMPLETE"){ $("pdfProgressCurrent").textContent="Compression complete. Your PDF is ready to download.";$("pdfProgressFill").style.width="100%";$("pdfProgressPercent").textContent="100%";$("pdfProgressEta").textContent="Done";panel.querySelector('[role="progressbar"]').setAttribute("aria-valuenow","100");}else if(message==="ERROR"){$("pdfProgressCurrent").textContent="Compression stopped. Check the error message below and try again if needed.";$("pdfProgressEta").textContent="Stopped";}}
+
 function renderPreviewCarousel(){
  const wrap=$("previewCarousel"), thumbs=$("previewThumbs");
  if(!wrap||!thumbs)return;
@@ -1070,11 +1093,13 @@ async function processPdfTools(){
    let bestBlob=null,bestSize=Infinity,usedDpi=settings.dpi,usedQuality=settings.quality;
    const fallbackDpis=[settings.dpi,200,150,110,96,72,50].filter((dpi,index,all)=>dpi<=settings.dpi&&all.indexOf(dpi)===index);
    const passes=targetBytes?fallbackDpis.map((dpi,index)=>({dpi,q:index===0?settings.quality:Math.max(.42,Math.min(settings.quality-.04,.48+(dpi/600)*.40))})):[{dpi:settings.dpi,q:settings.quality}];
+   let progressDone=0;const progressTotal=pdf.numPages*passes.length;beginPdfProgress(pdf.numPages,passes.length);
    for(let pass=0;pass<passes.length;pass++){
     const p=passes[pass],out=await PDFLib.PDFDocument.create();
     for(let batchStart=1;batchStart<=pdf.numPages;batchStart+=pageBatchSize){
      const batchEnd=Math.min(pdf.numPages,batchStart+pageBatchSize-1);
      setStatus(`Compressing pages ${batchStart}–${batchEnd} of ${pdf.numPages} · pass ${pass+1}`);
+     updatePdfProgress(progressDone,progressTotal,batchStart,batchEnd,pdf.numPages,pass+1,passes.length);
      for(let i=batchStart;i<=batchEnd;i++){
       let canvas=null,page=null;
       try{
@@ -1096,7 +1121,7 @@ async function processPdfTools(){
        if(canvas){canvas.width=1;canvas.height=1;}
        if(page)page.cleanup();
       }
-     }
+      progressDone++;updatePdfProgress(progressDone,progressTotal,i,i,pdf.numPages,pass+1,passes.length);
      // Yield between small batches so mobile browsers can update progress and reclaim temporary render memory.
      await new Promise(resolve=>setTimeout(resolve,0));
     }
@@ -1106,6 +1131,7 @@ async function processPdfTools(){
     if(!targetBytes||blob.size<=targetBytes)break;
    }
    if(!bestBlob)throw new Error("Compression did not produce a PDF.");
+   finishPdfProgress("COMPLETE");
    outputBlob=bestBlob;
    outputName=file.name.replace(/\.pdf$/i,"")+(targetBytes?"-compressed-target":"-compressed")+".pdf";
    const reduction=Math.round((1-bestBlob.size/file.size)*100);
@@ -1142,6 +1168,7 @@ async function processPdfTools(){
   setStatus("Done");
   if(window.pixelToolkitTrack)window.pixelToolkitTrack("pdf_process",{tool_name:currentTool.name,tool_mode:mode});
  }catch(err){
+  if(mode==="pdfcompress")finishPdfProgress("ERROR");
   showResult("Could not process PDF: "+(err?.message||"unknown error"));
   setStatus("Error");
  }finally{$("processButton").disabled=false}
