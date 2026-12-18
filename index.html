@@ -878,6 +878,7 @@ async function makeStoredZip(items){
   ]);
   centralParts.push(central);
   offset+=local.length+data.length;
+  if(localParts.length%4===0)await yieldToBrowser();
  }
  const centralSize=centralParts.reduce((n,p)=>n+p.length,0);
  const end=new Uint8Array([
@@ -1161,9 +1162,9 @@ async function processPdfTools(){
        if(page)page.cleanup();
       }
       progressDone++;updatePdfProgress(progressDone,progressTotal,i,i,pdf.numPages,pass+1,passes.length);
-     // Yield between small batches so mobile browsers can update progress and reclaim temporary render memory.
-     await new Promise(resolve=>setTimeout(resolve,0));
     }
+     // Yield once per batch, not once per page: retain responsive progress with less scheduling overhead.
+     await yieldToBrowser();
     }
     const saved=await out.save({useObjectStreams:true});
     const blob=new Blob([saved],{type:"application/pdf"});
