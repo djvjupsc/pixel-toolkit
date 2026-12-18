@@ -1113,6 +1113,7 @@ async function processPdfTools(){
  const mode=currentTool.mode;
  const inputId=mode==="pdfcompress"?"pdfCompressInput":"pdfResizeInput";
  const file=$(inputId)?.files?.[0];
+ let pdfSource=null;
  try{
   pdfFileSizeCheck(file);
   if(file.size>100*1024*1024&&!window.confirm(`This PDF is ${formatBytes(file.size)}. There is no fixed file-size limit, but large files can use substantial memory and may cause the browser or phone to slow down or close. Continue?`))throw new Error("Processing cancelled. Your original PDF was not changed.");
@@ -1121,7 +1122,7 @@ async function processPdfTools(){
   if(mode==="pdfcompress"){
    const pdfjs=await loadPdfJs(),PDFLib=await loadPdfLib();
    const data=new Uint8Array(await file.arrayBuffer());
-   const pdf=await pdfjs.getDocument({data}).promise;
+   const pdf=pdfSource=await pdfjs.getDocument({data}).promise;
    if(pdf.numPages>1000&&!window.confirm(`This PDF has ${pdf.numPages.toLocaleString()} pages. Large jobs can take a long time and may exceed this device’s available memory. Continue?`))throw new Error("Compression cancelled. Your original PDF was not changed.");
    const mobileDevice=window.matchMedia("(max-width: 700px)").matches || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
    const pageBatchSize=pdf.numPages>1000?(mobileDevice?5:12):(mobileDevice?8:20);
@@ -1220,7 +1221,10 @@ async function processPdfTools(){
   if(mode==="pdfcompress")finishPdfProgress("ERROR");
   showResult("Could not process PDF: "+(err?.message||"unknown error"));
   setStatus("Error");
- }finally{$("processButton").disabled=false}
+ }finally{
+  if(pdfSource){try{await pdfSource.destroy()}catch(_){}}
+  $("processButton").disabled=false;
+ }
 }
 
 async function processImage(){
