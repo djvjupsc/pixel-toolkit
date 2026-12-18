@@ -1015,7 +1015,7 @@ function bytesJoin(parts){const size=parts.reduce((n,p)=>n+p.length,0),out=new U
 async function imgFromFile(file){return await new Promise((resolve,reject)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{URL.revokeObjectURL(u);resolve(im)};im.onerror=()=>{URL.revokeObjectURL(u);reject(new Error("Cannot decode "+(file.name||"image")))};im.src=u})}
 async function imagePdf(files){
  const pages=[];
- for(const f of files){const im=await imgFromFile(f),iw=im.naturalWidth,ih=im.naturalHeight,scale=Math.min(595/iw,842/ih,1),w=Math.max(1,Math.round(iw*scale)),h=Math.max(1,Math.round(ih*scale)),c=document.createElement("canvas");c.width=w;c.height=h;c.getContext("2d").drawImage(im,0,0,w,h);const blob=await canvasBlob(c,"image/jpeg",.9);pages.push({w,h,data:new Uint8Array(await blob.arrayBuffer())})}
+ for(const [index,f] of files.entries()){const im=await imgFromFile(f),iw=im.naturalWidth,ih=im.naturalHeight,scale=Math.min(595/iw,842/ih,1),w=Math.max(1,Math.round(iw*scale)),h=Math.max(1,Math.round(ih*scale)),c=document.createElement("canvas");c.width=w;c.height=h;c.getContext("2d").drawImage(im,0,0,w,h);const blob=await canvasBlob(c,"image/jpeg",.9);pages.push({w,h,data:new Uint8Array(await blob.arrayBuffer())});c.width=1;c.height=1;if(im.close)im.close();setStatus(`Preparing PDF page ${index+1} of ${files.length}…`);await yieldToBrowser();}
  const chunks=[],offsets=[0];let len=0;const push=b=>{chunks.push(b);len+=b.length},obj=(id,b)=>{offsets[id]=len;push(bytesAscii(`${id} 0 obj\n`));push(b);push(bytesAscii("\nendobj\n"))};
  push(bytesAscii("%PDF-1.4\n"));
  obj(1,bytesAscii("<< /Type /Catalog /Pages 2 0 R >>"));
@@ -1028,10 +1028,13 @@ async function imagePdf(files){
  const xoff=len;let xref=`xref\n0 ${offsets.length}\n0000000000 65535 f \n`;for(let i=1;i<offsets.length;i++)xref+=String(offsets[i]).padStart(10,"0")+" 00000 n \n";xref+=`trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xoff}\n%%EOF`;push(bytesAscii(xref));return new Blob([bytesJoin(chunks)],{type:"application/pdf"})
 }
 async function loadQrEncoder(){if(window.QRCode)return;await new Promise((res,rej)=>{const s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/qrcode/1.5.3/qrcode.min.js";s.onload=res;s.onerror=()=>rej(new Error("QR library could not load. Check internet."));document.head.appendChild(s)})}
+// Yield control at safe checkpoints so mobile browsers can paint progress and respond.
+async function yieldToBrowser(){await new Promise(resolve=>setTimeout(resolve,0));}
+
 async function processAdvanced(mode){
  if(mode==="bgremove"){
   const col=parseHexColor($("removeColor")?.value||"#ffffff"),tol=Math.max(0,Math.min(180,Number($("tolerance")?.value)||45)),c=document.createElement("canvas");c.width=sourceImage.naturalWidth;c.height=sourceImage.naturalHeight;const ctx=c.getContext("2d",{willReadFrequently:true});ctx.drawImage(sourceImage,0,0);const im=ctx.getImageData(0,0,c.width,c.height),d=im.data;
-  for(let i=0;i<d.length;i+=4){const dist=Math.hypot(d[i]-col.r,d[i+1]-col.g,d[i+2]-col.b);if(dist<tol*2.5)d[i+3]=0;else if(dist<tol*3.5)d[i+3]=Math.round(d[i+3]*(dist-tol*2.5)/Math.max(1,tol))}
+  const rowBytes=c.width*4;for(let y=0;y<c.height;y++){const start=y*rowBytes,end=start+rowBytes;for(let i=start;i<end;i+=4){const dist=Math.hypot(d[i]-col.r,d[i+1]-col.g,d[i+2]-col.b);if(dist<tol*2.5)d[i+3]=0;else if(dist<tol*3.5)d[i+3]=Math.round(d[i+3]*(dist-tol*2.5)/Math.max(1,tol))}if(y%64===63){setStatus(`Removing background · ${Math.round((y+1)/c.height*100)}%`);await yieldToBrowser();}}
   ctx.putImageData(im,0,0);outputBlob=await canvasBlob(c,"image/png");outputName="background-removed.png";showResult("Color-based background removal finished. Best on plain backgrounds; not AI segmentation.");
  }else if(mode==="upscale"){
   const f=Number($("scaleFactor")?.value||2),w=sourceImage.naturalWidth*f,h=sourceImage.naturalHeight*f;if(w*h>30000000)throw new Error("Output too large for this phone; try a smaller image.");const c=document.createElement("canvas");c.width=w;c.height=h;const ctx=c.getContext("2d");ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";ctx.drawImage(sourceImage,0,0,w,h);outputBlob=await canvasBlob(c,"image/png");outputName=`upscaled-${f}x.png`;showResult(`Upscaled to ${w} × ${h} using browser interpolation, not AI super-resolution.`);
@@ -1048,7 +1051,7 @@ async function processAdvanced(mode){
   await loadQrEncoder();const txt=$("qrText")?.value||"";if(!txt.trim())throw new Error("Enter text or URL.");const c=document.createElement("canvas");await QRCode.toCanvas(c,txt,{width:Math.max(128,Math.min(2048,Number($("qrSize")?.value||512))),margin:2});outputBlob=await canvasBlob(c,"image/png");outputName="qr-code.png";showResult("QR generated. Scan it to verify the content.");
  }else if(mode==="split"){
   const cols=Math.max(1,Math.min(10,Number($("splitCols")?.value)||2)),rows=Math.max(1,Math.min(10,Number($("splitRows")?.value)||2)),w=sourceImage.naturalWidth,h=sourceImage.naturalHeight,items=[];
-  for(let r=0;r<rows;r++)for(let col=0;col<cols;col++){const sx=Math.floor(col*w/cols),sy=Math.floor(r*h/rows),sw=Math.floor((col+1)*w/cols)-sx,sh=Math.floor((r+1)*h/rows)-sy,c=document.createElement("canvas");c.width=sw;c.height=sh;c.getContext("2d").drawImage(sourceImage,sx,sy,sw,sh,0,0,sw,sh);items.push({name:`tile-${r+1}-${col+1}.png`,blob:await canvasBlob(c,"image/png")})}
+  for(let r=0;r<rows;r++)for(let col=0;col<cols;col++){const sx=Math.floor(col*w/cols),sy=Math.floor(r*h/rows),sw=Math.floor((col+1)*w/cols)-sx,sh=Math.floor((r+1)*h/rows)-sy,c=document.createElement("canvas");c.width=sw;c.height=sh;c.getContext("2d").drawImage(sourceImage,sx,sy,sw,sh,0,0,sw,sh);items.push({name:`tile-${r+1}-${col+1}.png`,blob:await canvasBlob(c,"image/png")});c.width=1;c.height=1;setStatus(`Creating tile ${items.length} of ${rows*cols}…`);await yieldToBrowser();}
   outputBlob=await makeStoredZip(items);outputName="image-tiles.zip";showResult(`Created ${items.length} tiles in a ZIP.`);
  }else if(mode==="sourcezip"){
   const files=imageFiles.length?imageFiles:[sourceFile],items=files.map((f,i)=>({name:f.name||`image-${i+1}.jpg`,blob:f}));outputBlob=await makeStoredZip(items);outputName="selected-original-images.zip";showResult(`Packaged ${items.length} original images.`);
@@ -1194,6 +1197,7 @@ async function processPdfTools(){
      const dx=(w-old.width*scale)/2,dy=(h-old.height*scale)/2;
      page.scaleContent(scale,scale);page.scaleAnnotations(scale,scale);page.translateContent(dx,dy);page.setSize(w,h);
     }
+    if((index+1)%10===0){setStatus(`Resizing page ${index+1} of ${doc.getPageCount()}…`);await yieldToBrowser();}
    }
    const saved=await doc.save({useObjectStreams:true});
    outputBlob=new Blob([saved],{type:"application/pdf"});
