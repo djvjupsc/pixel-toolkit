@@ -1238,9 +1238,10 @@ async function processImage(){
  if(m==="advanced"){showResult("This tool still needs a dedicated module and is not implemented yet.");return}
  if(["bgremove","upscale","enhance","restore","denoise","base64decode","pdf","multipdf","qr","split","sourcezip"].includes(m)){setStatus("Processing…");$("processButton").disabled=true;try{await processAdvanced(m);if(window.pixelToolkitTrack&&outputBlob)window.pixelToolkitTrack("image_process",{tool_name:currentTool.name,tool_mode:m})}catch(err){showResult("Could not process this file: "+(err?.message||"unknown error"));setStatus("Error")}finally{$("processButton").disabled=false}return;}
  setStatus("Processing…");$("processButton").disabled=true;
+ let workingCanvas=null;
  try{
   if(["bulk","bulkaspect","bulkcompress","bulkconvert"].includes(m)){await processBatch(m);if(window.pixelToolkitTrack&&outputBlob)window.pixelToolkitTrack("image_process",{tool_name:currentTool.name,tool_mode:m});return;}
-  let c=document.createElement("canvas"),x=c.getContext("2d"),w=sourceImage.naturalWidth,h=sourceImage.naturalHeight;
+  let c=workingCanvas=document.createElement("canvas"),x=c.getContext("2d"),w=sourceImage.naturalWidth,h=sourceImage.naturalHeight;
   const get=(id,def)=>{const el=$(id);return el?el.value:def};
   const num=(id,def)=>Math.max(0,Number(get(id,def))||0);
   let outType="image/png",quality=.9;
@@ -1323,7 +1324,7 @@ async function processImage(){
   }
   $("downloadButton").disabled=false;$("downloadButton").textContent="Download output";setStatus("Done");if(window.pixelToolkitTrack&&outputBlob)window.pixelToolkitTrack("image_process",{tool_name:currentTool.name,tool_mode:m});
  }catch(err){showResult("Could not process this file: "+(err?.message||"unknown error"));setStatus("Error")}
- finally{$("processButton").disabled=false}
+ finally{if(workingCanvas){workingCanvas.width=1;workingCanvas.height=1}$("processButton").disabled=false}
 }
 function downloadBatchItem(index){
  const item=batchOutputs[index];if(!item)return;
