@@ -1071,20 +1071,26 @@ async function loadPdfJs(){
 async function processPdfPageToImage(){
  const file=$("pdfInput")?.files?.[0];if(!file)throw new Error("Choose a PDF file first.");
  if(file.size>80*1024*1024)throw new Error("This PDF is over 80 MB. Please choose a smaller file for mobile processing.");
- const pdfjs=await loadPdfJs(),data=new Uint8Array(await file.arrayBuffer()),pdf=await pdfjs.getDocument({data}).promise;
- const pageNum=Math.max(1,Math.floor(Number($("pdfPage")?.value||1)));
- if(pageNum>pdf.numPages)throw new Error(`This PDF has ${pdf.numPages} page(s). Enter a page number between 1 and ${pdf.numPages}.`);
- const page=await pdf.getPage(pageNum),scale=Math.max(1,Math.min(3,Number($("pdfScale")?.value||2))),viewport=page.getViewport({scale});
- if(viewport.width*viewport.height>24000000)throw new Error("This render is too large for mobile memory. Reduce Render scale to 1 or 1.5.");
- const canvas=document.createElement("canvas");canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
- const ctx=canvas.getContext("2d",{alpha:false});ctx.fillStyle="#ffffff";ctx.fillRect(0,0,canvas.width,canvas.height);
- await page.render({canvasContext:ctx,viewport}).promise;
- const type=$("pdfImageFormat")?.value||"image/png";outputBlob=await canvasBlob(canvas,type,type==="image/jpeg"?.92:undefined);
- const ext=type==="image/jpeg"?"jpg":"png";outputName=`${file.name.replace(/\.pdf$/i,"")}-page-${pageNum}.${ext}`;
- $("previewImage").src=canvas.toDataURL(type);$("fileStats").innerHTML=`<span>${escapeHtml(file.name)}</span><span>PDF page ${pageNum} of ${pdf.numPages}</span><span>${canvas.width} × ${canvas.height}</span><span>${formatBytes(outputBlob.size)}</span>`;
- showResult(`Converted PDF page ${pageNum} of ${pdf.numPages} to ${ext.toUpperCase()}. Output size: ${formatBytes(outputBlob.size)}.`);
- $("downloadButton").disabled=false;$("downloadButton").textContent="Download output";setStatus("Done");
- page.cleanup();canvas.width=1;canvas.height=1;await pdf.destroy();
+ let pdf=null,page=null,canvas=null;
+ try{
+  const pdfjs=await loadPdfJs(),data=new Uint8Array(await file.arrayBuffer());pdf=await pdfjs.getDocument({data}).promise;
+  const pageNum=Math.max(1,Math.floor(Number($("pdfPage")?.value||1)));
+  if(pageNum>pdf.numPages)throw new Error(`This PDF has ${pdf.numPages} page(s). Enter a page number between 1 and ${pdf.numPages}.`);
+  page=await pdf.getPage(pageNum);const scale=Math.max(1,Math.min(3,Number($("pdfScale")?.value||2))),viewport=page.getViewport({scale});
+  if(viewport.width*viewport.height>24000000)throw new Error("This render is too large for mobile memory. Reduce Render scale to 1 or 1.5.");
+  canvas=document.createElement("canvas");canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+  const ctx=canvas.getContext("2d",{alpha:false});if(!ctx)throw new Error("Canvas is not available in this browser.");ctx.fillStyle="#ffffff";ctx.fillRect(0,0,canvas.width,canvas.height);
+  await page.render({canvasContext:ctx,viewport}).promise;
+  const type=$("pdfImageFormat")?.value||"image/png";outputBlob=await canvasBlob(canvas,type,type==="image/jpeg"?.92:undefined);
+  const ext=type==="image/jpeg"?"jpg":"png";outputName=`${file.name.replace(/\.pdf$/i,"")}-page-${pageNum}.${ext}`;
+  $("previewImage").src=canvas.toDataURL(type);$("fileStats").innerHTML=`<span>${escapeHtml(file.name)}</span><span>PDF page ${pageNum} of ${pdf.numPages}</span><span>${canvas.width} × ${canvas.height}</span><span>${formatBytes(outputBlob.size)}</span>`;
+  showResult(`Converted PDF page ${pageNum} of ${pdf.numPages} to ${ext.toUpperCase()}. Output size: ${formatBytes(outputBlob.size)}.`);
+  $("downloadButton").disabled=false;$("downloadButton").textContent="Download output";setStatus("Done");
+ }finally{
+  if(page){try{page.cleanup()}catch(_){}}
+  if(canvas){canvas.width=1;canvas.height=1;}
+  if(pdf){try{await pdf.destroy()}catch(_){}}
+ }
 }
 
 async function loadPdfLib(){
