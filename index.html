@@ -1065,7 +1065,6 @@ async function loadPdfLib(){
 }
 function pdfFileSizeCheck(file){
  if(!file)throw new Error("Choose a PDF file first.");
- if(file.size>100*1024*1024)throw new Error("This PDF is over 100 MB. For mobile processing, please choose a smaller file.");
  if(file.type&&file.type!=="application/pdf"&&!/\.pdf$/i.test(file.name||""))throw new Error("Please select a PDF file.");
 }
 async function processPdfTools(){
@@ -1074,6 +1073,7 @@ async function processPdfTools(){
  const file=$(inputId)?.files?.[0];
  try{
   pdfFileSizeCheck(file);
+  if(file.size>100*1024*1024&&!window.confirm(`This PDF is ${formatBytes(file.size)}. There is no fixed file-size limit, but large files can use substantial memory and may cause the browser or phone to slow down or close. Continue?`))throw new Error("Processing cancelled. Your original PDF was not changed.");
   $("processButton").disabled=true;
   setStatus("Loading PDF libraries…");
   if(mode==="pdfcompress"){
