@@ -946,7 +946,7 @@ async function processBatch(mode){
  // Bounded parallelism speeds up bulk jobs without exhausting mobile memory.
  const mobileDevice=window.matchMedia("(max-width: 700px)").matches || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
  const workerCount=Math.min(files.length,mobileDevice?2:Math.max(2,Math.min(4,Number(navigator.hardwareConcurrency)||2)));
- let nextIndex=0;
+ let nextIndex=0,completedCount=0;
  async function runWorker(){
   while(true){
    const i=nextIndex++;
@@ -996,6 +996,9 @@ async function processBatch(mode){
    } finally {
      if(canvas){canvas.width=1;canvas.height=1;}
      if(bitmap&&typeof bitmap.close==="function")bitmap.close();
+     completedCount++;
+     setStatus(`Processed ${completedCount} of ${files.length} images · ${failures.length} failed`);
+     await yieldToBrowser();
    }
   }
  }
