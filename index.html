@@ -629,6 +629,7 @@ const CATEGORIES = [
 const allTools = CATEGORIES.flatMap(c=>c.tools.map(t=>({...{name:t[0],desc:t[1],mode:t[2],category:c.name,icon:c.icon}})));
 const $ = id => document.getElementById(id);
 let currentTool = allTools[0], sourceFile=null, sourceImage=null, outputBlob=null, outputName="pixeltoolkit-output.png", imageFiles=[], batchOutputs=[], previewIndex=0;
+let previewThumbUrls=[], previewImageUrl=null;
 const nav=$("categoryNav"), grid=$("toolGrid"), search=$("toolSearch");
 if ($("toolCount")) $("toolCount").textContent = "Loading tools…";
 function formatBytes(n){if(!Number.isFinite(n))return "—";if(n<1024)return n+" B";if(n<1048576)return (n/1024).toFixed(1)+" KB";return (n/1048576).toFixed(2)+" MB"}
@@ -732,11 +733,12 @@ function finishPdfProgress(message){pdfProgressActive=false;window.removeEventLi
 function renderPreviewCarousel(){
  const wrap=$("previewCarousel"), thumbs=$("previewThumbs");
  if(!wrap||!thumbs)return;
- if(imageFiles.length<=1){wrap.classList.add("hidden");return}
+ previewThumbUrls.forEach(url=>URL.revokeObjectURL(url));previewThumbUrls=[];
+ if(imageFiles.length<=1){thumbs.innerHTML="";wrap.classList.add("hidden");return}
  wrap.classList.remove("hidden");
  $("previewCounter").textContent=`Image ${previewIndex+1} of ${imageFiles.length}`;
  thumbs.innerHTML=imageFiles.map((file,i)=>{
-   const url=URL.createObjectURL(file);
+   const url=URL.createObjectURL(file);previewThumbUrls.push(url);
    return `<button type="button" class="preview-thumb ${i===previewIndex?"active":""}" data-preview-index="${i}" aria-label="Preview ${i+1}: ${escapeHtml(file.name)}"><img src="${url}" alt=""><span>${escapeHtml(file.name)}</span></button>`;
  }).join("");
  thumbs.querySelectorAll("[data-preview-index]").forEach(btn=>btn.addEventListener("click",()=>selectPreview(Number(btn.dataset.previewIndex))));
@@ -749,6 +751,7 @@ function selectPreview(index){
  const file=imageFiles[previewIndex],url=URL.createObjectURL(file),img=new Image();
  img.onload=()=>{
    sourceFile=file;sourceImage=img;
+   if(previewImageUrl)URL.revokeObjectURL(previewImageUrl);previewImageUrl=url;
    $("previewImage").src=url;
    $("fileStats").innerHTML=`<span>${escapeHtml(file.name)}</span><span>${img.naturalWidth} × ${img.naturalHeight}</span><span>${formatBytes(file.size)}</span><span>${previewIndex+1} of ${imageFiles.length} selected</span>`;
    renderPreviewCarousel();
@@ -759,7 +762,8 @@ function selectPreview(index){
 }
 function showEditor(){
  $("dropZone").classList.add("hidden");$("editor").classList.remove("hidden");
- $("previewImage").src=URL.createObjectURL(sourceFile);
+ if(previewImageUrl)URL.revokeObjectURL(previewImageUrl);
+ previewImageUrl=URL.createObjectURL(sourceFile);$("previewImage").src=previewImageUrl;
  $("fileStats").innerHTML=`<span>${escapeHtml(sourceFile.name)}</span><span>${sourceImage.naturalWidth} × ${sourceImage.naturalHeight}</span><span>${formatBytes(sourceFile.size)}</span>`;
  renderPreviewCarousel();renderControls();setStatus("Image loaded");
 }
@@ -806,7 +810,7 @@ $("previewNext").addEventListener("click",()=>selectPreview(previewIndex+1));
 $("dropZone").ondragover=e=>{e.preventDefault();$("dropZone").classList.add("dragover")};
 $("dropZone").ondragleave=()=> $("dropZone").classList.remove("dragover");
 $("dropZone").ondrop=e=>{e.preventDefault();$("dropZone").classList.remove("dragover");loadFiles(e.dataTransfer.files)};
-$("removeFile").onclick=()=>{sourceFile=null;sourceImage=null;outputBlob=null;imageFiles=[];$("editor").classList.add("hidden");$("dropZone").classList.remove("hidden");$("fileInput").value="";$("downloadButton").disabled=true;setStatus("Ready")};
+$("removeFile").onclick=()=>{previewThumbUrls.forEach(url=>URL.revokeObjectURL(url));previewThumbUrls=[];if(previewImageUrl)URL.revokeObjectURL(previewImageUrl);previewImageUrl=null;sourceFile=null;sourceImage=null;outputBlob=null;imageFiles=[];$("editor").classList.add("hidden");$("dropZone").classList.remove("hidden");$("fileInput").value="";$("downloadButton").disabled=true;setStatus("Ready")};
 function canvasBlob(canvas,type,quality){return new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error("This output format is not supported by the browser.")),type,quality))}
 function drawToCanvas(){const c=document.createElement("canvas");c.width=sourceImage.naturalWidth;c.height=sourceImage.naturalHeight;const x=c.getContext("2d");x.drawImage(sourceImage,0,0);return [c,x]}
 async function processOne(file,mode){const img=await createImageBitmap(file);let c=document.createElement("canvas"),x=c.getContext("2d"),w=img.width,h=img.height;c.width=w;c.height=h;x.drawImage(img,0,0);if(mode==="resize"){w=Math.max(1,parseInt($("width").value)||w);h=Math.max(1,parseInt($("height").value)||h);c.width=w;c.height=h;x=c.getContext("2d");x.drawImage(img,0,0,w,h)}return await canvasBlob(c,"image/png");}
