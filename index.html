@@ -933,8 +933,15 @@ async function processBatch(mode){
    else {const parts=preset.split(":").map(Number);ratio=parts[0]/parts[1]}
    if(!Number.isFinite(ratio)||ratio<=0)throw new Error("Enter a valid aspect ratio.");
  }
- const outputs=[], failures=[];
- for(let i=0;i<files.length;i++){
+ const outputs=new Array(files.length), failures=[];
+ // Bounded parallelism speeds up bulk jobs without exhausting mobile memory.
+ const mobileDevice=window.matchMedia("(max-width: 700px)").matches || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+ const workerCount=Math.min(files.length,mobileDevice?2:Math.max(2,Math.min(4,Number(navigator.hardwareConcurrency)||2)));
+ let nextIndex=0;
+ async function runWorker(){
+  while(true){
+   const i=nextIndex++;
+   if(i>=files.length)return;
    const file=files[i];
    setStatus(`Processing ${i+1} of ${files.length}…`);
    let bitmap=null;
@@ -974,29 +981,32 @@ async function processBatch(mode){
      const blob=await canvasBlob(canvas,type,q);
      const ext=type==="image/jpeg"?"jpg":type==="image/webp"?"webp":"png";
      const safeName=(file.name||`image-${i+1}`).replace(/\.[^.]+$/,"").replace(/[^a-z0-9_-]+/gi,"-").slice(0,80)||`image-${i+1}`;
-     outputs.push({name:`${safeName}-${mode}.${ext}`,blob,width:outW,height:outH,original:file});
+     outputs[i]={name:`${safeName}-${mode}.${ext}`,blob,width:outW,height:outH,original:file};
    } catch(err) {
      failures.push(`${file.name||`Image ${i+1}`}: ${err?.message||"decode/process error"}`);
    } finally {
      if(bitmap&&typeof bitmap.close==="function")bitmap.close();
    }
+  }
  }
- batchOutputs=outputs;
- outputBlob=outputs[0]?.blob||null;
- outputName=outputs[0]?.name||"pixeltoolkit-output.png";
+ await Promise.all(Array.from({length:workerCount},()=>runWorker()));
+ const completedOutputs=outputs.filter(Boolean);
+ batchOutputs=completedOutputs;
+ outputBlob=completedOutputs[0]?.blob||null;
+ outputName=completedOutputs[0]?.name||"pixeltoolkit-output.png";
  $("downloadButton").disabled=!outputBlob;
- $("downloadButton").textContent=outputs.length>1?"Download first result":"Download output";
- const cards=outputs.map((o,i)=>{
+ $("downloadButton").textContent=completedOutputs.length>1?"Download first result":"Download output";
+ const cards=completedOutputs.map((o,i)=>{
    return `<div class="batch-result-item"><div><strong>${escapeHtml(o.name)}</strong><small>${o.width} × ${o.height} · ${formatBytes(o.blob.size)} (was ${formatBytes(o.original.size)})</small></div><button type="button" class="batch-download" data-batch-download="${i}">Download this image</button></div>`;
  }).join("");
- let message=`<strong>Processed ${outputs.length} of ${files.length} images.</strong><p>Download each image individually below, or download all successful results together as a ZIP file.</p>`;
- if(outputs.length)message+=`<div class="button-row"><button id="downloadAllZip" class="primary-button" type="button">Download all as ZIP</button></div>`;
+ let message=`<strong>Processed ${completedOutputs.length} of ${files.length} images with up to ${workerCount} parallel workers.</strong><p>Download each image individually below, or download all successful results together as a ZIP file.</p>`;
+ if(completedOutputs.length)message+=`<div class="button-row"><button id="downloadAllZip" class="primary-button" type="button">Download all as ZIP</button></div>`;
  if(failures.length)message+=`<div class="notice"><strong>${failures.length} image(s) could not be processed:</strong><br>${failures.map(escapeHtml).join("<br>")}</div>`;
  if(cards)message+=`<div class="batch-results">${cards}</div>`;
- if(!outputs.length)message+=`<p>No outputs were created. Try JPG or PNG files and retry.</p>`;
+ if(!completedOutputs.length)message+=`<p>No outputs were created. Try JPG or PNG files and retry.</p>`;
  $("resultBox").innerHTML=message;
  $("resultBox").classList.remove("hidden");
- setStatus(outputs.length?`Done · ${outputs.length}/${files.length} processed`:"Error · no images processed");
+ setStatus(completedOutputs.length?`Done · ${completedOutputs.length}/${files.length} processed`:"Error · no images processed");
 }
 
 function parseHexColor(hex){const h=(hex||"#ffffff").replace("#","");return {r:parseInt(h.slice(0,2),16)||0,g:parseInt(h.slice(2,4),16)||0,b:parseInt(h.slice(4,6),16)||0}}
@@ -1101,7 +1111,8 @@ async function processPdfTools(){
    const data=new Uint8Array(await file.arrayBuffer());
    const pdf=await pdfjs.getDocument({data}).promise;
    if(pdf.numPages>1000&&!window.confirm(`This PDF has ${pdf.numPages.toLocaleString()} pages. Large jobs can take a long time and may exceed this device’s available memory. Continue?`))throw new Error("Compression cancelled. Your original PDF was not changed.");
-   const pageBatchSize=pdf.numPages>1000?5:10;
+   const mobileDevice=window.matchMedia("(max-width: 700px)").matches || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+   const pageBatchSize=pdf.numPages>1000?(mobileDevice?5:12):(mobileDevice?8:20);
    const preset=$("pdfCompressionPreset")?.value||"ebook";
    const presetSettings={ultra30:{dpi:30,quality:.28},ultra40:{dpi:40,quality:.34},ultra50:{dpi:50,quality:.42},screen:{dpi:72,quality:.62},ebook:{dpi:110,quality:.76},balanced:{dpi:144,quality:.84},print:{dpi:180,quality:.9},photo:{dpi:200,quality:.91},press:{dpi:300,quality:.93}};
    const customDpiValue=Number($("pdfCustomDpi")?.value)||0;
