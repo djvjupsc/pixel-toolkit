@@ -1,26 +1,46 @@
 <!doctype html>
 <html lang="en">
 <head>
-<!-- Google tag (gtag.js) -->
-<script async src="https://www.googletagmanager.com/gtag/js?id=G-7WJ6R8RH33"></script>
+<!-- Queue analytics events immediately; load third-party scripts after the page is ready. -->
 <script>
   window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
+  window.gtag = window.gtag || function(){window.dataLayer.push(arguments);};
+  window.gtag('js', new Date());
   const pixelToolkitDebug = new URLSearchParams(window.location.search).get('debug_mode') === 'true';
-  gtag('config', 'G-7WJ6R8RH33', { debug_mode: pixelToolkitDebug });
-  // Send privacy-safe tool interaction events to GA4.
+  window.gtag('config', 'G-7WJ6R8RH33', { debug_mode: pixelToolkitDebug });
+  // Keep tool events queued even before the GA4 script is downloaded.
   window.pixelToolkitTrack = function(eventName, parameters) {
-    if (typeof window.gtag !== 'function') return;
     window.gtag('event', eventName, parameters || {});
   };
-  </script>
 
-<meta name="google-adsense-account" content="ca-pub-3685731230653236">
-  <script async
-  src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3685731230653236"
-  crossorigin="anonymous">
+  (function deferThirdPartyScripts() {
+    let loaded = false;
+    function loadThirdPartyScripts() {
+      if (loaded) return;
+      loaded = true;
+
+      const analytics = document.createElement('script');
+      analytics.async = true;
+      analytics.src = 'https://www.googletagmanager.com/gtag/js?id=G-7WJ6R8RH33';
+      document.head.appendChild(analytics);
+
+      const adsense = document.createElement('script');
+      adsense.async = true;
+      adsense.crossOrigin = 'anonymous';
+      adsense.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3685731230653236';
+      document.head.appendChild(adsense);
+    }
+
+    window.addEventListener('load', function() {
+      if ('requestIdleCallback' in window) {
+        window.requestIdleCallback(loadThirdPartyScripts, { timeout: 4000 });
+      } else {
+        window.setTimeout(loadThirdPartyScripts, 2000);
+      }
+    }, { once: true });
+  })();
 </script>
+<meta name="google-adsense-account" content="ca-pub-3685731230653236">
 <meta name="google-site-verification" content="F_2daswIGK-2ZYlzh5jrZKXS93ZD4Rqqn9BHMrxoxLI">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
