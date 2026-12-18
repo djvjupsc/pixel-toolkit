@@ -1082,6 +1082,7 @@ async function processPdfPageToImage(){
  $("previewImage").src=canvas.toDataURL(type);$("fileStats").innerHTML=`<span>${escapeHtml(file.name)}</span><span>PDF page ${pageNum} of ${pdf.numPages}</span><span>${canvas.width} × ${canvas.height}</span><span>${formatBytes(outputBlob.size)}</span>`;
  showResult(`Converted PDF page ${pageNum} of ${pdf.numPages} to ${ext.toUpperCase()}. Output size: ${formatBytes(outputBlob.size)}.`);
  $("downloadButton").disabled=false;$("downloadButton").textContent="Download output";setStatus("Done");
+ page.cleanup();canvas.width=1;canvas.height=1;await pdf.destroy();
 }
 
 async function loadPdfLib(){
@@ -1253,7 +1254,7 @@ async function processImage(){
   else if(m==="blur"){x.filter=`blur(${Math.min(30,num("amount",4))}px)`;x.drawImage(sourceImage,0,0,w,h);x.filter="none"}
   else if(m==="pixelate"){const block=Math.max(2,num("amount",12));const small=document.createElement("canvas");small.width=Math.max(1,Math.round(w/block));small.height=Math.max(1,Math.round(h/block));small.getContext("2d").drawImage(sourceImage,0,0,small.width,small.height);x.imageSmoothingEnabled=false;x.drawImage(small,0,0,w,h)}
   else if(m==="text"||m==="watermark"||m==="meme"){x.drawImage(sourceImage,0,0,w,h);const fs=Math.max(10,num("fontSize",36));x.textAlign="center";x.font=`bold ${fs}px Arial`;x.lineWidth=Math.max(2,fs/8);x.strokeStyle=get("outlineColor","#111111");x.fillStyle=get("textColor","#ffffff");const text=get("overlayText","Your text");if(m==="meme"){x.textTransform="uppercase";x.strokeText(text.toUpperCase(),w/2,fs+8,w-20);x.fillText(text.toUpperCase(),w/2,fs+8,w-20);const bt=get("bottomText","");if(bt){x.strokeText(bt.toUpperCase(),w/2,h-14,w-20);x.fillText(bt.toUpperCase(),w/2,h-14,w-20)}}else{const y=m==="watermark"?h-20:Math.max(fs+8,h/2);x.strokeText(text,w/2,y,w-20);x.fillText(text,w/2,y,w-20)}}
-  else if(m==="logo"){const f=$("logoInput")?.files?.[0];if(!f){showResult("Choose an overlay/logo image first.");return}const logo=await createImageBitmap(f);x.drawImage(sourceImage,0,0,w,h);const lw=Math.max(1,w*num("logoSize",20)/100),lh=lw*logo.height/logo.width;x.globalAlpha=num("opacity",80)/100;x.drawImage(logo,w-lw-12,h-lh-12,lw,lh);x.globalAlpha=1}
+  else if(m==="logo"){const f=$("logoInput")?.files?.[0];if(!f){showResult("Choose an overlay/logo image first.");return}const logo=await createImageBitmap(f);x.drawImage(sourceImage,0,0,w,h);const lw=Math.max(1,w*num("logoSize",20)/100),lh=lw*logo.height/logo.width;x.globalAlpha=num("opacity",80)/100;x.drawImage(logo,w-lw-12,h-lh-12,lw,lh);x.globalAlpha=1;logo.close?.()}
   else if(m==="collage"){const files=$("multiInput")?.files;if(!files||files.length<2){showResult("Choose at least two images.");return}const imgs=await Promise.all([...files].slice(0,8).map(f=>createImageBitmap(f)));const layout=get("collageLayout","horizontal");if(layout==="horizontal"){c.width=imgs.reduce((s,i)=>s+i.width,0);c.height=Math.max(...imgs.map(i=>i.height));x=c.getContext("2d");let px=0;imgs.forEach(i=>{x.drawImage(i,px,0);px+=i.width})}else if(layout==="vertical"){c.width=Math.max(...imgs.map(i=>i.width));c.height=imgs.reduce((s,i)=>s+i.height,0);x=c.getContext("2d");let py=0;imgs.forEach(i=>{x.drawImage(i,0,py);py+=i.height})}else{const cellW=Math.max(...imgs.map(i=>i.width)),cellH=Math.max(...imgs.map(i=>i.height));c.width=cellW*2;c.height=cellH*Math.ceil(imgs.length/2);x=c.getContext("2d");imgs.forEach((i,n)=>x.drawImage(i,(n%2)*cellW,Math.floor(n/2)*cellH,cellW,cellH))}}
   else if(m==="base64"){const reader=new FileReader();reader.onload=()=>{const value=String(reader.result||"");showResult("Base64 data URL generated. Copy the complete value below.");const area=document.createElement("textarea");area.id="base64Output";area.value=value;area.rows=8;area.setAttribute("aria-label","Complete Base64 data URL");area.style.cssText="display:block;width:100%;min-height:160px;margin-top:10px;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:12px monospace;overflow-wrap:anywhere";const btn=document.createElement("button");btn.type="button";btn.className="primary-button";btn.textContent="Copy complete Base64";btn.style.marginTop="8px";btn.onclick=async()=>{try{await navigator.clipboard.writeText(value);btn.textContent="Copied"}catch(e){area.focus();area.select();try{document.execCommand("copy");btn.textContent="Copied"}catch(_){btn.textContent="Select and copy the text"}}};$("resultBox").append(area,btn);};reader.onerror=()=>showResult("Could not read this image as Base64.");reader.readAsDataURL(sourceFile);setStatus("Done");return}
   else if(m==="color"){showResult("Tap the image preview to sample a color.");return}
@@ -1270,9 +1271,10 @@ async function processImage(){
     let working=c, blob=await canvasBlob(working,outType,.92), qualityUsed=.92, scaleAttempts=0;
     // First search the full useful lossy-quality range. Canvas PNG ignores quality,
     // so the source is deliberately encoded as JPEG for this target-size tool.
-    for(let q=.88;q>=.08&&blob.size>target;q-=.04){
+    let qualityStep=0;for(let q=.88;q>=.08&&blob.size>target;q-=.04){
       const candidate=await canvasBlob(working,outType,q);
       if(candidate.size<blob.size){blob=candidate;qualityUsed=q;}
+      if(++qualityStep%3===0)await yieldToBrowser();
     }
     // If quality alone is insufficient, reduce dimensions gradually and retry
     // at a moderate quality. Keep the best (smallest) candidate at every step.
@@ -1285,11 +1287,12 @@ async function processImage(){
       const nextCtx=next.getContext("2d");
       if(!nextCtx)throw new Error("Unable to allocate a canvas for compression. Try a smaller image.");
       nextCtx.fillStyle="#ffffff";nextCtx.fillRect(0,0,nw,nh);nextCtx.drawImage(working,0,0,nw,nh);
-      working=next;scaleAttempts++;
+      working=next;scaleAttempts++;await yieldToBrowser();
       let best=await canvasBlob(working,outType,.82),bestQ=.82;
-      for(let q=.78;q>=.08&&best.size>target;q-=.05){
+      let retryStep=0;for(let q=.78;q>=.08&&best.size>target;q-=.05){
         const candidate=await canvasBlob(working,outType,q);
         if(candidate.size<best.size){best=candidate;bestQ=q;}
+        if(++retryStep%3===0)await yieldToBrowser();
       }
       if(best.size<blob.size){blob=best;qualityUsed=bestQ;c=working;}
       else if(working.width<=minDimension||working.height<=minDimension)break;
