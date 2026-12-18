@@ -1034,14 +1034,16 @@ async function loadQrEncoder(){if(window.QRCode)return;await new Promise((res,re
 async function yieldToBrowser(){await new Promise(resolve=>setTimeout(resolve,0));}
 
 async function processAdvanced(mode){
+ let workingCanvas=null;
+ try{
  if(mode==="bgremove"){
-  const col=parseHexColor($("removeColor")?.value||"#ffffff"),tol=Math.max(0,Math.min(180,Number($("tolerance")?.value)||45)),c=document.createElement("canvas");c.width=sourceImage.naturalWidth;c.height=sourceImage.naturalHeight;const ctx=c.getContext("2d",{willReadFrequently:true});ctx.drawImage(sourceImage,0,0);const im=ctx.getImageData(0,0,c.width,c.height),d=im.data;
+  const col=parseHexColor($("removeColor")?.value||"#ffffff"),tol=Math.max(0,Math.min(180,Number($("tolerance")?.value)||45)),c=workingCanvas=document.createElement("canvas");c.width=sourceImage.naturalWidth;c.height=sourceImage.naturalHeight;const ctx=c.getContext("2d",{willReadFrequently:true});ctx.drawImage(sourceImage,0,0);const im=ctx.getImageData(0,0,c.width,c.height),d=im.data;
   const rowBytes=c.width*4;for(let y=0;y<c.height;y++){const start=y*rowBytes,end=start+rowBytes;for(let i=start;i<end;i+=4){const dist=Math.hypot(d[i]-col.r,d[i+1]-col.g,d[i+2]-col.b);if(dist<tol*2.5)d[i+3]=0;else if(dist<tol*3.5)d[i+3]=Math.round(d[i+3]*(dist-tol*2.5)/Math.max(1,tol))}if(y%64===63){setStatus(`Removing background · ${Math.round((y+1)/c.height*100)}%`);await yieldToBrowser();}}
   ctx.putImageData(im,0,0);outputBlob=await canvasBlob(c,"image/png");outputName="background-removed.png";showResult("Color-based background removal finished. Best on plain backgrounds; not AI segmentation.");
  }else if(mode==="upscale"){
-  const f=Number($("scaleFactor")?.value||2),w=sourceImage.naturalWidth*f,h=sourceImage.naturalHeight*f;if(w*h>30000000)throw new Error("Output too large for this phone; try a smaller image.");const c=document.createElement("canvas");c.width=w;c.height=h;const ctx=c.getContext("2d");ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";ctx.drawImage(sourceImage,0,0,w,h);outputBlob=await canvasBlob(c,"image/png");outputName=`upscaled-${f}x.png`;showResult(`Upscaled to ${w} × ${h} using browser interpolation, not AI super-resolution.`);
+  const f=Number($("scaleFactor")?.value||2),w=sourceImage.naturalWidth*f,h=sourceImage.naturalHeight*f;if(w*h>30000000)throw new Error("Output too large for this phone; try a smaller image.");const c=workingCanvas=document.createElement("canvas");c.width=w;c.height=h;const ctx=c.getContext("2d");ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";ctx.drawImage(sourceImage,0,0,w,h);outputBlob=await canvasBlob(c,"image/png");outputName=`upscaled-${f}x.png`;showResult(`Upscaled to ${w} × ${h} using browser interpolation, not AI super-resolution.`);
  }else if(["enhance","restore","denoise"].includes(mode)){
-  const c=document.createElement("canvas");c.width=sourceImage.naturalWidth;c.height=sourceImage.naturalHeight;const ctx=c.getContext("2d");
+  const c=workingCanvas=document.createElement("canvas");c.width=sourceImage.naturalWidth;c.height=sourceImage.naturalHeight;const ctx=c.getContext("2d");
   if(mode==="denoise"){ctx.filter=`blur(${Number($("denoiseAmount")?.value||1)}px)`;ctx.drawImage(sourceImage,0,0);ctx.filter="none"}
   else{const b=Number($("brightness")?.value||105),co=Number($("contrast")?.value||110),sat=mode==="enhance"?Number($("saturation")?.value||110):100;ctx.filter=`brightness(${b}%) contrast(${co}%) saturate(${sat}%)`;ctx.drawImage(sourceImage,0,0);ctx.filter="none"}
   outputBlob=await canvasBlob(c,"image/png");outputName=`${mode}-image.png`;showResult(mode==="restore"?"Basic tonal correction applied; not AI restoration.":mode==="denoise"?"Smoothing applied; inspect fine details.":"Enhancement applied.");
@@ -1050,7 +1052,7 @@ async function processAdvanced(mode){
  }else if(mode==="pdf"||mode==="multipdf"){
   const files=mode==="pdf"?[sourceFile]:(imageFiles.length?imageFiles:[sourceFile]);outputBlob=await imagePdf(files);outputName=mode==="pdf"?"image.pdf":"images.pdf";showResult(`Created PDF with ${files.length} page(s).`);
  }else if(mode==="qr"){
-  await loadQrEncoder();const txt=$("qrText")?.value||"";if(!txt.trim())throw new Error("Enter text or URL.");const c=document.createElement("canvas");await QRCode.toCanvas(c,txt,{width:Math.max(128,Math.min(2048,Number($("qrSize")?.value||512))),margin:2});outputBlob=await canvasBlob(c,"image/png");outputName="qr-code.png";showResult("QR generated. Scan it to verify the content.");
+  await loadQrEncoder();const txt=$("qrText")?.value||"";if(!txt.trim())throw new Error("Enter text or URL.");const c=workingCanvas=document.createElement("canvas");await QRCode.toCanvas(c,txt,{width:Math.max(128,Math.min(2048,Number($("qrSize")?.value||512))),margin:2});outputBlob=await canvasBlob(c,"image/png");outputName="qr-code.png";showResult("QR generated. Scan it to verify the content.");
  }else if(mode==="split"){
   const cols=Math.max(1,Math.min(10,Number($("splitCols")?.value)||2)),rows=Math.max(1,Math.min(10,Number($("splitRows")?.value)||2)),w=sourceImage.naturalWidth,h=sourceImage.naturalHeight,items=[];
   for(let r=0;r<rows;r++)for(let col=0;col<cols;col++){const sx=Math.floor(col*w/cols),sy=Math.floor(r*h/rows),sw=Math.floor((col+1)*w/cols)-sx,sh=Math.floor((r+1)*h/rows)-sy,c=document.createElement("canvas");try{c.width=sw;c.height=sh;const ctx=c.getContext("2d");if(!ctx)throw new Error("Canvas is not available while creating image tiles.");ctx.drawImage(sourceImage,sx,sy,sw,sh,0,0,sw,sh);items.push({name:`tile-${r+1}-${col+1}.png`,blob:await canvasBlob(c,"image/png")})}finally{c.width=1;c.height=1}setStatus(`Creating tile ${items.length+1} of ${rows*cols}…`);await yieldToBrowser();}
@@ -1059,6 +1061,7 @@ async function processAdvanced(mode){
   const files=imageFiles.length?imageFiles:[sourceFile],items=files.map((f,i)=>({name:f.name||`image-${i+1}.jpg`,blob:f}));outputBlob=await makeStoredZip(items);outputName="selected-original-images.zip";showResult(`Packaged ${items.length} original images.`);
  }else throw new Error("This feature still needs its dedicated module.");
  $("downloadButton").disabled=false;$("downloadButton").textContent=outputName.endsWith(".zip")?"Download ZIP":outputName.endsWith(".pdf")?"Download PDF":"Download output";setStatus("Done");
+ }finally{if(workingCanvas){workingCanvas.width=1;workingCanvas.height=1;}}
 }
 
 async function loadPdfJs(){
