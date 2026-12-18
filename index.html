@@ -858,29 +858,37 @@ function crc32(bytes){
 function u16(n){return [n&255,(n>>>8)&255]}
 function u32(n){return [n&255,(n>>>8)&255,(n>>>16)&255,(n>>>24)&255]}
 async function makeStoredZip(items){
+ if(items.length>65535)throw new Error("This ZIP format supports up to 65,535 files per archive.");
  const enc=new TextEncoder(),localParts=[],centralParts=[];
  let offset=0;
- for(const item of items){
+ for(let i=0;i<items.length;i++){
+  const item=items[i];
+  if(!item||!item.blob||!Number.isSafeInteger(item.blob.size)||item.blob.size<0||item.blob.size>0xffffffff)throw new Error("A file is too large for this ZIP format (maximum 4 GB per file).");
   const nameBytes=enc.encode(item.name);
+  if(nameBytes.length>65535)throw new Error("A filename is too long for ZIP format.");
+  if(offset+item.blob.size>0xffffffff)throw new Error("The combined ZIP size exceeds the 4 GB classic ZIP limit.");
+  // Read one file at a time for CRC; retain the original Blob as a ZIP part
+  // instead of keeping a second full-size Uint8Array for every image.
   const data=new Uint8Array(await item.blob.arrayBuffer());
   const crc=crc32(data);
   const local=new Uint8Array([
    0x50,0x4b,0x03,0x04, ...u16(20), ...u16(0x0800), ...u16(0),
-   ...u16(0), ...u16(0), ...u32(crc), ...u32(data.length), ...u32(data.length),
+   ...u16(0), ...u16(0), ...u32(crc), ...u32(item.blob.size), ...u32(item.blob.size),
    ...u16(nameBytes.length), ...u16(0), ...nameBytes
   ]);
-  localParts.push(local,data);
+  localParts.push(local,item.blob);
   const central=new Uint8Array([
    0x50,0x4b,0x01,0x02, ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0),
-   ...u16(0), ...u16(0), ...u32(crc), ...u32(data.length), ...u32(data.length),
+   ...u16(0), ...u16(0), ...u32(crc), ...u32(item.blob.size), ...u32(item.blob.size),
    ...u16(nameBytes.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0),
    ...u32(0), ...u32(offset), ...nameBytes
   ]);
   centralParts.push(central);
-  offset+=local.length+data.length;
-  if(localParts.length%4===0)await yieldToBrowser();
+  offset+=local.length+item.blob.size;
+  if((i+1)%2===0)await yieldToBrowser();
  }
  const centralSize=centralParts.reduce((n,p)=>n+p.length,0);
+ if(offset+centralSize>0xffffffff)throw new Error("The ZIP archive exceeds the 4 GB classic ZIP limit.");
  const end=new Uint8Array([
   0x50,0x4b,0x05,0x06, ...u16(0), ...u16(0),
   ...u16(items.length), ...u16(items.length),
