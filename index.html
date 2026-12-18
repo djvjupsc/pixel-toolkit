@@ -945,7 +945,7 @@ async function processBatch(mode){
    if(i>=files.length)return;
    const file=files[i];
    setStatus(`Processing ${i+1} of ${files.length}…`);
-   let bitmap=null;
+   let bitmap=null,canvas=null;
    try {
      bitmap=await decodeImageFile(file);
      const iw=bitmap.width||bitmap.naturalWidth, ih=bitmap.height||bitmap.naturalHeight;
@@ -966,7 +966,7 @@ async function processBatch(mode){
        }
      }
      const type=(mode==="bulkcompress")?(file.type==="image/webp"?"image/webp":"image/jpeg"):(mode==="bulkconvert")?get("batchFormat","image/jpeg"):(["image/jpeg","image/webp","image/png"].includes(file.type)?file.type:"image/png");
-     const canvas=document.createElement("canvas");canvas.width=outW;canvas.height=outH;
+     canvas=document.createElement("canvas");canvas.width=outW;canvas.height=outH;
      const ctx=canvas.getContext("2d");
      if(!ctx)throw new Error("Canvas is not available in this browser");
      if(type==="image/jpeg"){ctx.fillStyle="#ffffff";ctx.fillRect(0,0,outW,outH)}
@@ -986,6 +986,7 @@ async function processBatch(mode){
    } catch(err) {
      failures.push(`${file.name||`Image ${i+1}`}: ${err?.message||"decode/process error"}`);
    } finally {
+     if(canvas){canvas.width=1;canvas.height=1;}
      if(bitmap&&typeof bitmap.close==="function")bitmap.close();
    }
   }
