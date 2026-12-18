@@ -1080,8 +1080,8 @@ async function processPdfTools(){
    const pdfjs=await loadPdfJs(),PDFLib=await loadPdfLib();
    const data=new Uint8Array(await file.arrayBuffer());
    const pdf=await pdfjs.getDocument({data}).promise;
-   if(pdf.numPages>1000)throw new Error("This PDF has more than 1,000 pages. The maximum supported size is 1,000 pages.");
-   const pageBatchSize=10;
+   if(pdf.numPages>1000&&!window.confirm(`This PDF has ${pdf.numPages.toLocaleString()} pages. Large jobs can take a long time and may exceed this device’s available memory. Continue?`))throw new Error("Compression cancelled. Your original PDF was not changed.");
+   const pageBatchSize=pdf.numPages>1000?5:10;
    const preset=$("pdfCompressionPreset")?.value||"ebook";
    const presetSettings={ultra30:{dpi:30,quality:.28},ultra40:{dpi:40,quality:.34},ultra50:{dpi:50,quality:.42},screen:{dpi:72,quality:.62},ebook:{dpi:110,quality:.76},balanced:{dpi:144,quality:.84},print:{dpi:180,quality:.9},photo:{dpi:200,quality:.91},press:{dpi:300,quality:.93}};
    const customDpiValue=Number($("pdfCustomDpi")?.value)||0;
@@ -1141,7 +1141,7 @@ async function processPdfTools(){
    outputName=file.name.replace(/\.pdf$/i,"")+(targetBytes?"-compressed-target":"-compressed")+".pdf";
    const reduction=Math.round((1-bestBlob.size/file.size)*100);
    const reached=!targetBytes||bestBlob.size<=targetBytes;
-   showResult(`Original: ${formatBytes(file.size)} · Output: ${formatBytes(bestBlob.size)} · ${reduction>0?reduction+"% smaller":reduction<0?Math.abs(reduction)+"% larger":"same size"}. ${targetBytes?(reached?"Target reached.":"Target not reached; this is the smallest attempted output."):""} Render: ${usedDpi} DPI · JPEG quality ${Math.round(usedQuality*100)}% · ${attemptedPasses} optimization pass(es) attempted. Note: processed in 10-page render batches; temporary canvas memory is released between pages. Pages are rasterized, so text and interactive elements may no longer be selectable. Large 1,000-page jobs can still exceed available device memory because the final PDF must be assembled in browser memory.`);
+   showResult(`Original: ${formatBytes(file.size)} · Output: ${formatBytes(bestBlob.size)} · ${reduction>0?reduction+"% smaller":reduction<0?Math.abs(reduction)+"% larger":"same size"}. ${targetBytes?(reached?"Target reached.":"Target not reached; this is the smallest attempted output."):""} Render: ${usedDpi} DPI · JPEG quality ${Math.round(usedQuality*100)}% · ${attemptedPasses} optimization pass(es) attempted. Note: processed in 10-page render batches; temporary canvas memory is released between pages. Pages are rasterized, so text and interactive elements may no longer be selectable. Large PDFs (including files over 1,000 pages) are accepted, subject to the 100 MB input-file safety limit and available device memory. Jobs over 1,000 pages use smaller 5-page processing batches; the completed PDF is still assembled in browser memory, so very large jobs may fail on low-memory phones. Keep the original PDF.`);
   }else{
    const PDFLib=await loadPdfLib(),data=new Uint8Array(await file.arrayBuffer());
    const doc=await PDFLib.PDFDocument.load(data,{updateMetadata:false});
