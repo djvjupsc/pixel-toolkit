@@ -1295,11 +1295,14 @@ async function processImage(){
       const nw=Math.max(minDimension,Math.floor(working.width*ratio));
       const nh=Math.max(minDimension,Math.floor(working.height*ratio));
       if(nw===working.width&&nh===working.height)break;
-      const next=document.createElement("canvas");next.width=nw;next.height=nh;
+      const previous=working,next=document.createElement("canvas");next.width=nw;next.height=nh;
       const nextCtx=next.getContext("2d");
-      if(!nextCtx)throw new Error("Unable to allocate a canvas for compression. Try a smaller image.");
-      nextCtx.fillStyle="#ffffff";nextCtx.fillRect(0,0,nw,nh);nextCtx.drawImage(working,0,0,nw,nh);
-      working=next;scaleAttempts++;await yieldToBrowser();
+      if(!nextCtx){next.width=1;next.height=1;throw new Error("Unable to allocate a canvas for compression. Try a smaller image.");}
+      nextCtx.fillStyle="#ffffff";nextCtx.fillRect(0,0,nw,nh);nextCtx.drawImage(previous,0,0,nw,nh);
+      working=next;scaleAttempts++;
+      // The prior working canvas is no longer needed once the smaller copy exists.
+      if(previous!==c){previous.width=1;previous.height=1;}
+      await yieldToBrowser();
       let best=await canvasBlob(working,outType,.82),bestQ=.82;
       let retryStep=0;for(let q=.78;q>=.08&&best.size>target;q-=.05){
         const candidate=await canvasBlob(working,outType,q);
