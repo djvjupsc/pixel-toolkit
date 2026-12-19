@@ -790,6 +790,8 @@ function loadFiles(files){
  img.onload=()=>{
    sourceImage=img;outputBlob=null;$("downloadButton").disabled=true;$("downloadButton").textContent="Download output";batchOutputs=[];
    showEditor();
+   // The editor creates its own tracked preview URL; release this temporary decode URL.
+   URL.revokeObjectURL(url);
    const count=imageFiles.length;
    $("fileStats").innerHTML+=count>1?`<span><strong>${count} images selected</strong></span>`:"";
    renderPreviewCarousel();
@@ -1357,7 +1359,23 @@ $("resultBox").addEventListener("click",e=>{
 $("processButton").onclick=processImage;
 $("resetButton").onclick=()=>{outputBlob=null;$("downloadButton").disabled=true;$("resultBox").classList.add("hidden");renderControls();setStatus(sourceImage?"Image loaded":"Ready")};
 $("downloadButton").onclick=()=>{if(!outputBlob)return;if(window.pixelToolkitTrack)window.pixelToolkitTrack("file_download",{tool_name:currentTool.name,download_type:"single"});const url=URL.createObjectURL(outputBlob);const a=document.createElement("a");a.href=url;a.download=outputName;a.click();setTimeout(()=>URL.revokeObjectURL(url),1500)};
-$("previewImage").onclick=e=>{if(currentTool.mode!=="color"||!sourceImage)return;const rect=e.target.getBoundingClientRect(),x=Math.floor((e.clientX-rect.left)/rect.width*sourceImage.naturalWidth),y=Math.floor((e.clientY-rect.top)/rect.height*sourceImage.naturalHeight);const c=document.createElement("canvas");c.width=sourceImage.naturalWidth;c.height=sourceImage.naturalHeight;const cx=c.getContext("2d",{willReadFrequently:true});cx.drawImage(sourceImage,0,0);const p=cx.getImageData(Math.min(c.width-1,x),Math.min(c.height-1,y),1,1).data;showResult(`RGB(${p[0]}, ${p[1]}, ${p[2]}) · HEX #${[p[0],p[1],p[2]].map(v=>v.toString(16).padStart(2,"0")).join("").toUpperCase()}`)};
+$("previewImage").onclick=e=>{
+ if(currentTool.mode!=="color"||!sourceImage)return;
+ const rect=e.target.getBoundingClientRect();
+ if(!rect.width||!rect.height)return;
+ const x=Math.floor((e.clientX-rect.left)/rect.width*sourceImage.naturalWidth);
+ const y=Math.floor((e.clientY-rect.top)/rect.height*sourceImage.naturalHeight);
+ let c=null;
+ try{
+  c=document.createElement("canvas");c.width=sourceImage.naturalWidth;c.height=sourceImage.naturalHeight;
+  const cx=c.getContext("2d",{willReadFrequently:true});
+  if(!cx)throw new Error("Unable to allocate a canvas for color sampling.");
+  cx.drawImage(sourceImage,0,0);
+  const p=cx.getImageData(Math.min(c.width-1,Math.max(0,x)),Math.min(c.height-1,Math.max(0,y)),1,1).data;
+  showResult(`RGB(${p[0]}, ${p[1]}, ${p[2]}) · HEX #${[p[0],p[1],p[2]].map(v=>v.toString(16).padStart(2,"0")).join("").toUpperCase()}`);
+ }catch(err){showResult("Could not sample this color: "+(err?.message||"unknown error"))}
+ finally{if(c){c.width=1;c.height=1}}
+};
 search.oninput=()=>renderGrid(null,search.value);
 $("themeToggle").onclick=()=>document.body.classList.toggle("dark");
 const menuToggle=$("menuToggle"),topMenu=$("topMenu");
