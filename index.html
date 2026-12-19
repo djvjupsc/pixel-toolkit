@@ -1,26 +1,46 @@
 <!doctype html>
 <html lang="en">
 <head>
-<!-- Google tag (gtag.js) -->
-<script async src="https://www.googletagmanager.com/gtag/js?id=G-7WJ6R8RH33"></script>
+<!-- Queue analytics events immediately; load third-party scripts after the page is ready. -->
 <script>
   window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
+  window.gtag = window.gtag || function(){window.dataLayer.push(arguments);};
+  window.gtag('js', new Date());
   const pixelToolkitDebug = new URLSearchParams(window.location.search).get('debug_mode') === 'true';
-  gtag('config', 'G-7WJ6R8RH33', { debug_mode: pixelToolkitDebug });
-  // Send privacy-safe tool interaction events to GA4.
+  window.gtag('config', 'G-7WJ6R8RH33', { debug_mode: pixelToolkitDebug });
+  // Keep tool events queued even before the GA4 script is downloaded.
   window.pixelToolkitTrack = function(eventName, parameters) {
-    if (typeof window.gtag !== 'function') return;
     window.gtag('event', eventName, parameters || {});
   };
-  </script>
 
-<meta name="google-adsense-account" content="ca-pub-3685731230653236">
-  <script async
-  src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3685731230653236"
-  crossorigin="anonymous">
+  (function deferThirdPartyScripts() {
+    let loaded = false;
+    function loadThirdPartyScripts() {
+      if (loaded) return;
+      loaded = true;
+
+      const analytics = document.createElement('script');
+      analytics.async = true;
+      analytics.src = 'https://www.googletagmanager.com/gtag/js?id=G-7WJ6R8RH33';
+      document.head.appendChild(analytics);
+
+      const adsense = document.createElement('script');
+      adsense.async = true;
+      adsense.crossOrigin = 'anonymous';
+      adsense.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3685731230653236';
+      document.head.appendChild(adsense);
+    }
+
+    window.addEventListener('load', function() {
+      if ('requestIdleCallback' in window) {
+        window.requestIdleCallback(loadThirdPartyScripts, { timeout: 4000 });
+      } else {
+        window.setTimeout(loadThirdPartyScripts, 2000);
+      }
+    }, { once: true });
+  })();
 </script>
+<meta name="google-adsense-account" content="ca-pub-3685731230653236">
 <meta name="google-site-verification" content="F_2daswIGK-2ZYlzh5jrZKXS93ZD4Rqqn9BHMrxoxLI">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -609,6 +629,7 @@ const CATEGORIES = [
 const allTools = CATEGORIES.flatMap(c=>c.tools.map(t=>({...{name:t[0],desc:t[1],mode:t[2],category:c.name,icon:c.icon}})));
 const $ = id => document.getElementById(id);
 let currentTool = allTools[0], sourceFile=null, sourceImage=null, outputBlob=null, outputName="pixeltoolkit-output.png", imageFiles=[], batchOutputs=[], previewIndex=0;
+let previewThumbUrls=[], previewImageUrl=null;
 const nav=$("categoryNav"), grid=$("toolGrid"), search=$("toolSearch");
 if ($("toolCount")) $("toolCount").textContent = "Loading tools…";
 function formatBytes(n){if(!Number.isFinite(n))return "—";if(n<1024)return n+" B";if(n<1048576)return (n/1024).toFixed(1)+" KB";return (n/1048576).toFixed(2)+" MB"}
@@ -712,11 +733,12 @@ function finishPdfProgress(message){pdfProgressActive=false;window.removeEventLi
 function renderPreviewCarousel(){
  const wrap=$("previewCarousel"), thumbs=$("previewThumbs");
  if(!wrap||!thumbs)return;
- if(imageFiles.length<=1){wrap.classList.add("hidden");return}
+ previewThumbUrls.forEach(url=>URL.revokeObjectURL(url));previewThumbUrls=[];
+ if(imageFiles.length<=1){thumbs.innerHTML="";wrap.classList.add("hidden");return}
  wrap.classList.remove("hidden");
  $("previewCounter").textContent=`Image ${previewIndex+1} of ${imageFiles.length}`;
  thumbs.innerHTML=imageFiles.map((file,i)=>{
-   const url=URL.createObjectURL(file);
+   const url=URL.createObjectURL(file);previewThumbUrls.push(url);
    return `<button type="button" class="preview-thumb ${i===previewIndex?"active":""}" data-preview-index="${i}" aria-label="Preview ${i+1}: ${escapeHtml(file.name)}"><img src="${url}" alt=""><span>${escapeHtml(file.name)}</span></button>`;
  }).join("");
  thumbs.querySelectorAll("[data-preview-index]").forEach(btn=>btn.addEventListener("click",()=>selectPreview(Number(btn.dataset.previewIndex))));
@@ -729,6 +751,7 @@ function selectPreview(index){
  const file=imageFiles[previewIndex],url=URL.createObjectURL(file),img=new Image();
  img.onload=()=>{
    sourceFile=file;sourceImage=img;
+   if(previewImageUrl)URL.revokeObjectURL(previewImageUrl);previewImageUrl=url;
    $("previewImage").src=url;
    $("fileStats").innerHTML=`<span>${escapeHtml(file.name)}</span><span>${img.naturalWidth} × ${img.naturalHeight}</span><span>${formatBytes(file.size)}</span><span>${previewIndex+1} of ${imageFiles.length} selected</span>`;
    renderPreviewCarousel();
@@ -739,7 +762,8 @@ function selectPreview(index){
 }
 function showEditor(){
  $("dropZone").classList.add("hidden");$("editor").classList.remove("hidden");
- $("previewImage").src=URL.createObjectURL(sourceFile);
+ if(previewImageUrl)URL.revokeObjectURL(previewImageUrl);
+ previewImageUrl=URL.createObjectURL(sourceFile);$("previewImage").src=previewImageUrl;
  $("fileStats").innerHTML=`<span>${escapeHtml(sourceFile.name)}</span><span>${sourceImage.naturalWidth} × ${sourceImage.naturalHeight}</span><span>${formatBytes(sourceFile.size)}</span>`;
  renderPreviewCarousel();renderControls();setStatus("Image loaded");
 }
@@ -766,6 +790,8 @@ function loadFiles(files){
  img.onload=()=>{
    sourceImage=img;outputBlob=null;$("downloadButton").disabled=true;$("downloadButton").textContent="Download output";batchOutputs=[];
    showEditor();
+   // The editor creates its own tracked preview URL; release this temporary decode URL.
+   URL.revokeObjectURL(url);
    const count=imageFiles.length;
    $("fileStats").innerHTML+=count>1?`<span><strong>${count} images selected</strong></span>`:"";
    renderPreviewCarousel();
@@ -786,7 +812,7 @@ $("previewNext").addEventListener("click",()=>selectPreview(previewIndex+1));
 $("dropZone").ondragover=e=>{e.preventDefault();$("dropZone").classList.add("dragover")};
 $("dropZone").ondragleave=()=> $("dropZone").classList.remove("dragover");
 $("dropZone").ondrop=e=>{e.preventDefault();$("dropZone").classList.remove("dragover");loadFiles(e.dataTransfer.files)};
-$("removeFile").onclick=()=>{sourceFile=null;sourceImage=null;outputBlob=null;imageFiles=[];$("editor").classList.add("hidden");$("dropZone").classList.remove("hidden");$("fileInput").value="";$("downloadButton").disabled=true;setStatus("Ready")};
+$("removeFile").onclick=()=>{previewThumbUrls.forEach(url=>URL.revokeObjectURL(url));previewThumbUrls=[];if(previewImageUrl)URL.revokeObjectURL(previewImageUrl);previewImageUrl=null;sourceFile=null;sourceImage=null;outputBlob=null;imageFiles=[];$("editor").classList.add("hidden");$("dropZone").classList.remove("hidden");$("fileInput").value="";$("downloadButton").disabled=true;setStatus("Ready")};
 function canvasBlob(canvas,type,quality){return new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error("This output format is not supported by the browser.")),type,quality))}
 function drawToCanvas(){const c=document.createElement("canvas");c.width=sourceImage.naturalWidth;c.height=sourceImage.naturalHeight;const x=c.getContext("2d");x.drawImage(sourceImage,0,0);return [c,x]}
 async function processOne(file,mode){const img=await createImageBitmap(file);let c=document.createElement("canvas"),x=c.getContext("2d"),w=img.width,h=img.height;c.width=w;c.height=h;x.drawImage(img,0,0);if(mode==="resize"){w=Math.max(1,parseInt($("width").value)||w);h=Math.max(1,parseInt($("height").value)||h);c.width=w;c.height=h;x=c.getContext("2d");x.drawImage(img,0,0,w,h)}return await canvasBlob(c,"image/png");}
@@ -838,28 +864,37 @@ function crc32(bytes){
 function u16(n){return [n&255,(n>>>8)&255]}
 function u32(n){return [n&255,(n>>>8)&255,(n>>>16)&255,(n>>>24)&255]}
 async function makeStoredZip(items){
+ if(items.length>65535)throw new Error("This ZIP format supports up to 65,535 files per archive.");
  const enc=new TextEncoder(),localParts=[],centralParts=[];
  let offset=0;
- for(const item of items){
+ for(let i=0;i<items.length;i++){
+  const item=items[i];
+  if(!item||!item.blob||!Number.isSafeInteger(item.blob.size)||item.blob.size<0||item.blob.size>0xffffffff)throw new Error("A file is too large for this ZIP format (maximum 4 GB per file).");
   const nameBytes=enc.encode(item.name);
+  if(nameBytes.length>65535)throw new Error("A filename is too long for ZIP format.");
+  if(offset+item.blob.size>0xffffffff)throw new Error("The combined ZIP size exceeds the 4 GB classic ZIP limit.");
+  // Read one file at a time for CRC; retain the original Blob as a ZIP part
+  // instead of keeping a second full-size Uint8Array for every image.
   const data=new Uint8Array(await item.blob.arrayBuffer());
   const crc=crc32(data);
   const local=new Uint8Array([
    0x50,0x4b,0x03,0x04, ...u16(20), ...u16(0x0800), ...u16(0),
-   ...u16(0), ...u16(0), ...u32(crc), ...u32(data.length), ...u32(data.length),
+   ...u16(0), ...u16(0), ...u32(crc), ...u32(item.blob.size), ...u32(item.blob.size),
    ...u16(nameBytes.length), ...u16(0), ...nameBytes
   ]);
-  localParts.push(local,data);
+  localParts.push(local,item.blob);
   const central=new Uint8Array([
    0x50,0x4b,0x01,0x02, ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0),
-   ...u16(0), ...u16(0), ...u32(crc), ...u32(data.length), ...u32(data.length),
+   ...u16(0), ...u16(0), ...u32(crc), ...u32(item.blob.size), ...u32(item.blob.size),
    ...u16(nameBytes.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0),
    ...u32(0), ...u32(offset), ...nameBytes
   ]);
   centralParts.push(central);
-  offset+=local.length+data.length;
+  offset+=local.length+item.blob.size;
+  if((i+1)%2===0)await yieldToBrowser();
  }
  const centralSize=centralParts.reduce((n,p)=>n+p.length,0);
+ if(offset+centralSize>0xffffffff)throw new Error("The ZIP archive exceeds the 4 GB classic ZIP limit.");
  const end=new Uint8Array([
   0x50,0x4b,0x05,0x06, ...u16(0), ...u16(0),
   ...u16(items.length), ...u16(items.length),
@@ -913,11 +948,18 @@ async function processBatch(mode){
    else {const parts=preset.split(":").map(Number);ratio=parts[0]/parts[1]}
    if(!Number.isFinite(ratio)||ratio<=0)throw new Error("Enter a valid aspect ratio.");
  }
- const outputs=[], failures=[];
- for(let i=0;i<files.length;i++){
+ const outputs=new Array(files.length), failures=[];
+ // Bounded parallelism speeds up bulk jobs without exhausting mobile memory.
+ const mobileDevice=window.matchMedia("(max-width: 700px)").matches || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+ const workerCount=Math.min(files.length,mobileDevice?2:Math.max(2,Math.min(4,Number(navigator.hardwareConcurrency)||2)));
+ let nextIndex=0,completedCount=0;
+ async function runWorker(){
+  while(true){
+   const i=nextIndex++;
+   if(i>=files.length)return;
    const file=files[i];
    setStatus(`Processing ${i+1} of ${files.length}…`);
-   let bitmap=null;
+   let bitmap=null,canvas=null;
    try {
      bitmap=await decodeImageFile(file);
      const iw=bitmap.width||bitmap.naturalWidth, ih=bitmap.height||bitmap.naturalHeight;
@@ -938,7 +980,7 @@ async function processBatch(mode){
        }
      }
      const type=(mode==="bulkcompress")?(file.type==="image/webp"?"image/webp":"image/jpeg"):(mode==="bulkconvert")?get("batchFormat","image/jpeg"):(["image/jpeg","image/webp","image/png"].includes(file.type)?file.type:"image/png");
-     const canvas=document.createElement("canvas");canvas.width=outW;canvas.height=outH;
+     canvas=document.createElement("canvas");canvas.width=outW;canvas.height=outH;
      const ctx=canvas.getContext("2d");
      if(!ctx)throw new Error("Canvas is not available in this browser");
      if(type==="image/jpeg"){ctx.fillStyle="#ffffff";ctx.fillRect(0,0,outW,outH)}
@@ -954,29 +996,36 @@ async function processBatch(mode){
      const blob=await canvasBlob(canvas,type,q);
      const ext=type==="image/jpeg"?"jpg":type==="image/webp"?"webp":"png";
      const safeName=(file.name||`image-${i+1}`).replace(/\.[^.]+$/,"").replace(/[^a-z0-9_-]+/gi,"-").slice(0,80)||`image-${i+1}`;
-     outputs.push({name:`${safeName}-${mode}.${ext}`,blob,width:outW,height:outH,original:file});
+     outputs[i]={name:`${safeName}-${mode}.${ext}`,blob,width:outW,height:outH,original:file};
    } catch(err) {
      failures.push(`${file.name||`Image ${i+1}`}: ${err?.message||"decode/process error"}`);
    } finally {
+     if(canvas){canvas.width=1;canvas.height=1;}
      if(bitmap&&typeof bitmap.close==="function")bitmap.close();
+     completedCount++;
+     setStatus(`Processed ${completedCount} of ${files.length} images · ${failures.length} failed`);
+     await yieldToBrowser();
    }
+  }
  }
- batchOutputs=outputs;
- outputBlob=outputs[0]?.blob||null;
- outputName=outputs[0]?.name||"pixeltoolkit-output.png";
+ await Promise.all(Array.from({length:workerCount},()=>runWorker()));
+ const completedOutputs=outputs.filter(Boolean);
+ batchOutputs=completedOutputs;
+ outputBlob=completedOutputs[0]?.blob||null;
+ outputName=completedOutputs[0]?.name||"pixeltoolkit-output.png";
  $("downloadButton").disabled=!outputBlob;
- $("downloadButton").textContent=outputs.length>1?"Download first result":"Download output";
- const cards=outputs.map((o,i)=>{
+ $("downloadButton").textContent=completedOutputs.length>1?"Download first result":"Download output";
+ const cards=completedOutputs.map((o,i)=>{
    return `<div class="batch-result-item"><div><strong>${escapeHtml(o.name)}</strong><small>${o.width} × ${o.height} · ${formatBytes(o.blob.size)} (was ${formatBytes(o.original.size)})</small></div><button type="button" class="batch-download" data-batch-download="${i}">Download this image</button></div>`;
  }).join("");
- let message=`<strong>Processed ${outputs.length} of ${files.length} images.</strong><p>Download each image individually below, or download all successful results together as a ZIP file.</p>`;
- if(outputs.length)message+=`<div class="button-row"><button id="downloadAllZip" class="primary-button" type="button">Download all as ZIP</button></div>`;
+ let message=`<strong>Processed ${completedOutputs.length} of ${files.length} images with up to ${workerCount} parallel workers.</strong><p>Download each image individually below, or download all successful results together as a ZIP file.</p>`;
+ if(completedOutputs.length)message+=`<div class="button-row"><button id="downloadAllZip" class="primary-button" type="button">Download all as ZIP</button></div>`;
  if(failures.length)message+=`<div class="notice"><strong>${failures.length} image(s) could not be processed:</strong><br>${failures.map(escapeHtml).join("<br>")}</div>`;
  if(cards)message+=`<div class="batch-results">${cards}</div>`;
- if(!outputs.length)message+=`<p>No outputs were created. Try JPG or PNG files and retry.</p>`;
+ if(!completedOutputs.length)message+=`<p>No outputs were created. Try JPG or PNG files and retry.</p>`;
  $("resultBox").innerHTML=message;
  $("resultBox").classList.remove("hidden");
- setStatus(outputs.length?`Done · ${outputs.length}/${files.length} processed`:"Error · no images processed");
+ setStatus(completedOutputs.length?`Done · ${completedOutputs.length}/${files.length} processed`:"Error · no images processed");
 }
 
 function parseHexColor(hex){const h=(hex||"#ffffff").replace("#","");return {r:parseInt(h.slice(0,2),16)||0,g:parseInt(h.slice(2,4),16)||0,b:parseInt(h.slice(4,6),16)||0}}
@@ -985,7 +1034,7 @@ function bytesJoin(parts){const size=parts.reduce((n,p)=>n+p.length,0),out=new U
 async function imgFromFile(file){return await new Promise((resolve,reject)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{URL.revokeObjectURL(u);resolve(im)};im.onerror=()=>{URL.revokeObjectURL(u);reject(new Error("Cannot decode "+(file.name||"image")))};im.src=u})}
 async function imagePdf(files){
  const pages=[];
- for(const f of files){const im=await imgFromFile(f),iw=im.naturalWidth,ih=im.naturalHeight,scale=Math.min(595/iw,842/ih,1),w=Math.max(1,Math.round(iw*scale)),h=Math.max(1,Math.round(ih*scale)),c=document.createElement("canvas");c.width=w;c.height=h;c.getContext("2d").drawImage(im,0,0,w,h);const blob=await canvasBlob(c,"image/jpeg",.9);pages.push({w,h,data:new Uint8Array(await blob.arrayBuffer())})}
+ for(const [index,f] of files.entries()){let im=null,c=null;try{im=await imgFromFile(f);const iw=im.naturalWidth||im.width,ih=im.naturalHeight||im.height;if(!iw||!ih)throw new Error(`Could not read dimensions for ${f.name||"image "+(index+1)}.`);const scale=Math.min(595/iw,842/ih,1),w=Math.max(1,Math.round(iw*scale)),h=Math.max(1,Math.round(ih*scale));c=document.createElement("canvas");c.width=w;c.height=h;const ctx=c.getContext("2d");if(!ctx)throw new Error("Canvas is not available in this browser.");ctx.drawImage(im,0,0,w,h);const blob=await canvasBlob(c,"image/jpeg",.9);pages.push({w,h,data:new Uint8Array(await blob.arrayBuffer())});}finally{if(c){c.width=1;c.height=1;}if(im&&typeof im.close==="function")im.close();}setStatus(`Preparing PDF page ${index+1} of ${files.length}…`);await yieldToBrowser();}
  const chunks=[],offsets=[0];let len=0;const push=b=>{chunks.push(b);len+=b.length},obj=(id,b)=>{offsets[id]=len;push(bytesAscii(`${id} 0 obj\n`));push(b);push(bytesAscii("\nendobj\n"))};
  push(bytesAscii("%PDF-1.4\n"));
  obj(1,bytesAscii("<< /Type /Catalog /Pages 2 0 R >>"));
@@ -998,15 +1047,20 @@ async function imagePdf(files){
  const xoff=len;let xref=`xref\n0 ${offsets.length}\n0000000000 65535 f \n`;for(let i=1;i<offsets.length;i++)xref+=String(offsets[i]).padStart(10,"0")+" 00000 n \n";xref+=`trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xoff}\n%%EOF`;push(bytesAscii(xref));return new Blob([bytesJoin(chunks)],{type:"application/pdf"})
 }
 async function loadQrEncoder(){if(window.QRCode)return;await new Promise((res,rej)=>{const s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/qrcode/1.5.3/qrcode.min.js";s.onload=res;s.onerror=()=>rej(new Error("QR library could not load. Check internet."));document.head.appendChild(s)})}
+// Yield control at safe checkpoints so mobile browsers can paint progress and respond.
+async function yieldToBrowser(){await new Promise(resolve=>setTimeout(resolve,0));}
+
 async function processAdvanced(mode){
+ let workingCanvas=null;
+ try{
  if(mode==="bgremove"){
-  const col=parseHexColor($("removeColor")?.value||"#ffffff"),tol=Math.max(0,Math.min(180,Number($("tolerance")?.value)||45)),c=document.createElement("canvas");c.width=sourceImage.naturalWidth;c.height=sourceImage.naturalHeight;const ctx=c.getContext("2d",{willReadFrequently:true});ctx.drawImage(sourceImage,0,0);const im=ctx.getImageData(0,0,c.width,c.height),d=im.data;
-  for(let i=0;i<d.length;i+=4){const dist=Math.hypot(d[i]-col.r,d[i+1]-col.g,d[i+2]-col.b);if(dist<tol*2.5)d[i+3]=0;else if(dist<tol*3.5)d[i+3]=Math.round(d[i+3]*(dist-tol*2.5)/Math.max(1,tol))}
+  const col=parseHexColor($("removeColor")?.value||"#ffffff"),tol=Math.max(0,Math.min(180,Number($("tolerance")?.value)||45)),c=workingCanvas=document.createElement("canvas");c.width=sourceImage.naturalWidth;c.height=sourceImage.naturalHeight;const ctx=c.getContext("2d",{willReadFrequently:true});ctx.drawImage(sourceImage,0,0);const im=ctx.getImageData(0,0,c.width,c.height),d=im.data;
+  const rowBytes=c.width*4;for(let y=0;y<c.height;y++){const start=y*rowBytes,end=start+rowBytes;for(let i=start;i<end;i+=4){const dist=Math.hypot(d[i]-col.r,d[i+1]-col.g,d[i+2]-col.b);if(dist<tol*2.5)d[i+3]=0;else if(dist<tol*3.5)d[i+3]=Math.round(d[i+3]*(dist-tol*2.5)/Math.max(1,tol))}if(y%64===63){setStatus(`Removing background · ${Math.round((y+1)/c.height*100)}%`);await yieldToBrowser();}}
   ctx.putImageData(im,0,0);outputBlob=await canvasBlob(c,"image/png");outputName="background-removed.png";showResult("Color-based background removal finished. Best on plain backgrounds; not AI segmentation.");
  }else if(mode==="upscale"){
-  const f=Number($("scaleFactor")?.value||2),w=sourceImage.naturalWidth*f,h=sourceImage.naturalHeight*f;if(w*h>30000000)throw new Error("Output too large for this phone; try a smaller image.");const c=document.createElement("canvas");c.width=w;c.height=h;const ctx=c.getContext("2d");ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";ctx.drawImage(sourceImage,0,0,w,h);outputBlob=await canvasBlob(c,"image/png");outputName=`upscaled-${f}x.png`;showResult(`Upscaled to ${w} × ${h} using browser interpolation, not AI super-resolution.`);
+  const f=Number($("scaleFactor")?.value||2),w=sourceImage.naturalWidth*f,h=sourceImage.naturalHeight*f;if(w*h>30000000)throw new Error("Output too large for this phone; try a smaller image.");const c=workingCanvas=document.createElement("canvas");c.width=w;c.height=h;const ctx=c.getContext("2d");ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";ctx.drawImage(sourceImage,0,0,w,h);outputBlob=await canvasBlob(c,"image/png");outputName=`upscaled-${f}x.png`;showResult(`Upscaled to ${w} × ${h} using browser interpolation, not AI super-resolution.`);
  }else if(["enhance","restore","denoise"].includes(mode)){
-  const c=document.createElement("canvas");c.width=sourceImage.naturalWidth;c.height=sourceImage.naturalHeight;const ctx=c.getContext("2d");
+  const c=workingCanvas=document.createElement("canvas");c.width=sourceImage.naturalWidth;c.height=sourceImage.naturalHeight;const ctx=c.getContext("2d");
   if(mode==="denoise"){ctx.filter=`blur(${Number($("denoiseAmount")?.value||1)}px)`;ctx.drawImage(sourceImage,0,0);ctx.filter="none"}
   else{const b=Number($("brightness")?.value||105),co=Number($("contrast")?.value||110),sat=mode==="enhance"?Number($("saturation")?.value||110):100;ctx.filter=`brightness(${b}%) contrast(${co}%) saturate(${sat}%)`;ctx.drawImage(sourceImage,0,0);ctx.filter="none"}
   outputBlob=await canvasBlob(c,"image/png");outputName=`${mode}-image.png`;showResult(mode==="restore"?"Basic tonal correction applied; not AI restoration.":mode==="denoise"?"Smoothing applied; inspect fine details.":"Enhancement applied.");
@@ -1015,15 +1069,16 @@ async function processAdvanced(mode){
  }else if(mode==="pdf"||mode==="multipdf"){
   const files=mode==="pdf"?[sourceFile]:(imageFiles.length?imageFiles:[sourceFile]);outputBlob=await imagePdf(files);outputName=mode==="pdf"?"image.pdf":"images.pdf";showResult(`Created PDF with ${files.length} page(s).`);
  }else if(mode==="qr"){
-  await loadQrEncoder();const txt=$("qrText")?.value||"";if(!txt.trim())throw new Error("Enter text or URL.");const c=document.createElement("canvas");await QRCode.toCanvas(c,txt,{width:Math.max(128,Math.min(2048,Number($("qrSize")?.value||512))),margin:2});outputBlob=await canvasBlob(c,"image/png");outputName="qr-code.png";showResult("QR generated. Scan it to verify the content.");
+  await loadQrEncoder();const txt=$("qrText")?.value||"";if(!txt.trim())throw new Error("Enter text or URL.");const c=workingCanvas=document.createElement("canvas");await QRCode.toCanvas(c,txt,{width:Math.max(128,Math.min(2048,Number($("qrSize")?.value||512))),margin:2});outputBlob=await canvasBlob(c,"image/png");outputName="qr-code.png";showResult("QR generated. Scan it to verify the content.");
  }else if(mode==="split"){
   const cols=Math.max(1,Math.min(10,Number($("splitCols")?.value)||2)),rows=Math.max(1,Math.min(10,Number($("splitRows")?.value)||2)),w=sourceImage.naturalWidth,h=sourceImage.naturalHeight,items=[];
-  for(let r=0;r<rows;r++)for(let col=0;col<cols;col++){const sx=Math.floor(col*w/cols),sy=Math.floor(r*h/rows),sw=Math.floor((col+1)*w/cols)-sx,sh=Math.floor((r+1)*h/rows)-sy,c=document.createElement("canvas");c.width=sw;c.height=sh;c.getContext("2d").drawImage(sourceImage,sx,sy,sw,sh,0,0,sw,sh);items.push({name:`tile-${r+1}-${col+1}.png`,blob:await canvasBlob(c,"image/png")})}
+  for(let r=0;r<rows;r++)for(let col=0;col<cols;col++){const sx=Math.floor(col*w/cols),sy=Math.floor(r*h/rows),sw=Math.floor((col+1)*w/cols)-sx,sh=Math.floor((r+1)*h/rows)-sy,c=document.createElement("canvas");try{c.width=sw;c.height=sh;const ctx=c.getContext("2d");if(!ctx)throw new Error("Canvas is not available while creating image tiles.");ctx.drawImage(sourceImage,sx,sy,sw,sh,0,0,sw,sh);items.push({name:`tile-${r+1}-${col+1}.png`,blob:await canvasBlob(c,"image/png")})}finally{c.width=1;c.height=1}setStatus(`Creating tile ${items.length+1} of ${rows*cols}…`);await yieldToBrowser();}
   outputBlob=await makeStoredZip(items);outputName="image-tiles.zip";showResult(`Created ${items.length} tiles in a ZIP.`);
  }else if(mode==="sourcezip"){
   const files=imageFiles.length?imageFiles:[sourceFile],items=files.map((f,i)=>({name:f.name||`image-${i+1}.jpg`,blob:f}));outputBlob=await makeStoredZip(items);outputName="selected-original-images.zip";showResult(`Packaged ${items.length} original images.`);
  }else throw new Error("This feature still needs its dedicated module.");
  $("downloadButton").disabled=false;$("downloadButton").textContent=outputName.endsWith(".zip")?"Download ZIP":outputName.endsWith(".pdf")?"Download PDF":"Download output";setStatus("Done");
+ }finally{if(workingCanvas){workingCanvas.width=1;workingCanvas.height=1;}}
 }
 
 async function loadPdfJs(){
@@ -1036,19 +1091,26 @@ async function loadPdfJs(){
 async function processPdfPageToImage(){
  const file=$("pdfInput")?.files?.[0];if(!file)throw new Error("Choose a PDF file first.");
  if(file.size>80*1024*1024)throw new Error("This PDF is over 80 MB. Please choose a smaller file for mobile processing.");
- const pdfjs=await loadPdfJs(),data=new Uint8Array(await file.arrayBuffer()),pdf=await pdfjs.getDocument({data}).promise;
- const pageNum=Math.max(1,Math.floor(Number($("pdfPage")?.value||1)));
- if(pageNum>pdf.numPages)throw new Error(`This PDF has ${pdf.numPages} page(s). Enter a page number between 1 and ${pdf.numPages}.`);
- const page=await pdf.getPage(pageNum),scale=Math.max(1,Math.min(3,Number($("pdfScale")?.value||2))),viewport=page.getViewport({scale});
- if(viewport.width*viewport.height>24000000)throw new Error("This render is too large for mobile memory. Reduce Render scale to 1 or 1.5.");
- const canvas=document.createElement("canvas");canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
- const ctx=canvas.getContext("2d",{alpha:false});ctx.fillStyle="#ffffff";ctx.fillRect(0,0,canvas.width,canvas.height);
- await page.render({canvasContext:ctx,viewport}).promise;
- const type=$("pdfImageFormat")?.value||"image/png";outputBlob=await canvasBlob(canvas,type,type==="image/jpeg"?.92:undefined);
- const ext=type==="image/jpeg"?"jpg":"png";outputName=`${file.name.replace(/\.pdf$/i,"")}-page-${pageNum}.${ext}`;
- $("previewImage").src=canvas.toDataURL(type);$("fileStats").innerHTML=`<span>${escapeHtml(file.name)}</span><span>PDF page ${pageNum} of ${pdf.numPages}</span><span>${canvas.width} × ${canvas.height}</span><span>${formatBytes(outputBlob.size)}</span>`;
- showResult(`Converted PDF page ${pageNum} of ${pdf.numPages} to ${ext.toUpperCase()}. Output size: ${formatBytes(outputBlob.size)}.`);
- $("downloadButton").disabled=false;$("downloadButton").textContent="Download output";setStatus("Done");
+ let pdf=null,page=null,canvas=null;
+ try{
+  const pdfjs=await loadPdfJs(),data=new Uint8Array(await file.arrayBuffer());pdf=await pdfjs.getDocument({data}).promise;
+  const pageNum=Math.max(1,Math.floor(Number($("pdfPage")?.value||1)));
+  if(pageNum>pdf.numPages)throw new Error(`This PDF has ${pdf.numPages} page(s). Enter a page number between 1 and ${pdf.numPages}.`);
+  page=await pdf.getPage(pageNum);const scale=Math.max(1,Math.min(3,Number($("pdfScale")?.value||2))),viewport=page.getViewport({scale});
+  if(viewport.width*viewport.height>24000000)throw new Error("This render is too large for mobile memory. Reduce Render scale to 1 or 1.5.");
+  canvas=document.createElement("canvas");canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+  const ctx=canvas.getContext("2d",{alpha:false});if(!ctx)throw new Error("Canvas is not available in this browser.");ctx.fillStyle="#ffffff";ctx.fillRect(0,0,canvas.width,canvas.height);
+  await page.render({canvasContext:ctx,viewport}).promise;
+  const type=$("pdfImageFormat")?.value||"image/png";outputBlob=await canvasBlob(canvas,type,type==="image/jpeg"?.92:undefined);
+  const ext=type==="image/jpeg"?"jpg":"png";outputName=`${file.name.replace(/\.pdf$/i,"")}-page-${pageNum}.${ext}`;
+  $("previewImage").src=canvas.toDataURL(type);$("fileStats").innerHTML=`<span>${escapeHtml(file.name)}</span><span>PDF page ${pageNum} of ${pdf.numPages}</span><span>${canvas.width} × ${canvas.height}</span><span>${formatBytes(outputBlob.size)}</span>`;
+  showResult(`Converted PDF page ${pageNum} of ${pdf.numPages} to ${ext.toUpperCase()}. Output size: ${formatBytes(outputBlob.size)}.`);
+  $("downloadButton").disabled=false;$("downloadButton").textContent="Download output";setStatus("Done");
+ }finally{
+  if(page){try{page.cleanup()}catch(_){}}
+  if(canvas){canvas.width=1;canvas.height=1;}
+  if(pdf){try{await pdf.destroy()}catch(_){}}
+ }
 }
 
 async function loadPdfLib(){
@@ -1071,6 +1133,7 @@ async function processPdfTools(){
  const mode=currentTool.mode;
  const inputId=mode==="pdfcompress"?"pdfCompressInput":"pdfResizeInput";
  const file=$(inputId)?.files?.[0];
+ let pdfSource=null;
  try{
   pdfFileSizeCheck(file);
   if(file.size>100*1024*1024&&!window.confirm(`This PDF is ${formatBytes(file.size)}. There is no fixed file-size limit, but large files can use substantial memory and may cause the browser or phone to slow down or close. Continue?`))throw new Error("Processing cancelled. Your original PDF was not changed.");
@@ -1079,9 +1142,10 @@ async function processPdfTools(){
   if(mode==="pdfcompress"){
    const pdfjs=await loadPdfJs(),PDFLib=await loadPdfLib();
    const data=new Uint8Array(await file.arrayBuffer());
-   const pdf=await pdfjs.getDocument({data}).promise;
+   const pdf=pdfSource=await pdfjs.getDocument({data}).promise;
    if(pdf.numPages>1000&&!window.confirm(`This PDF has ${pdf.numPages.toLocaleString()} pages. Large jobs can take a long time and may exceed this device’s available memory. Continue?`))throw new Error("Compression cancelled. Your original PDF was not changed.");
-   const pageBatchSize=pdf.numPages>1000?5:10;
+   const mobileDevice=window.matchMedia("(max-width: 700px)").matches || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+   const pageBatchSize=pdf.numPages>1000?(mobileDevice?5:12):(mobileDevice?8:20);
    const preset=$("pdfCompressionPreset")?.value||"ebook";
    const presetSettings={ultra30:{dpi:30,quality:.28},ultra40:{dpi:40,quality:.34},ultra50:{dpi:50,quality:.42},screen:{dpi:72,quality:.62},ebook:{dpi:110,quality:.76},balanced:{dpi:144,quality:.84},print:{dpi:180,quality:.9},photo:{dpi:200,quality:.91},press:{dpi:300,quality:.93}};
    const customDpiValue=Number($("pdfCustomDpi")?.value)||0;
@@ -1126,9 +1190,9 @@ async function processPdfTools(){
        if(page)page.cleanup();
       }
       progressDone++;updatePdfProgress(progressDone,progressTotal,i,i,pdf.numPages,pass+1,passes.length);
-     // Yield between small batches so mobile browsers can update progress and reclaim temporary render memory.
-     await new Promise(resolve=>setTimeout(resolve,0));
     }
+     // Yield once per batch, not once per page: retain responsive progress with less scheduling overhead.
+     await yieldToBrowser();
     }
     const saved=await out.save({useObjectStreams:true});
     const blob=new Blob([saved],{type:"application/pdf"});
@@ -1141,7 +1205,7 @@ async function processPdfTools(){
    outputName=file.name.replace(/\.pdf$/i,"")+(targetBytes?"-compressed-target":"-compressed")+".pdf";
    const reduction=Math.round((1-bestBlob.size/file.size)*100);
    const reached=!targetBytes||bestBlob.size<=targetBytes;
-   showResult(`Original: ${formatBytes(file.size)} · Output: ${formatBytes(bestBlob.size)} · ${reduction>0?reduction+"% smaller":reduction<0?Math.abs(reduction)+"% larger":"same size"}. ${targetBytes?(reached?"Target reached.":"Target not reached; this is the smallest attempted output."):""} Render: ${usedDpi} DPI · JPEG quality ${Math.round(usedQuality*100)}% · ${attemptedPasses} optimization pass(es) attempted. Note: processed in batches of up to ${pageBatchSize} pages; temporary canvas memory is released after each page and the browser yields between pages. Pages are rasterized, so text and interactive elements may no longer be selectable. Large PDFs (including files over 1,000 pages) are accepted, subject to the 100 MB input-file safety limit and available device memory. Jobs over 1,000 pages use smaller 5-page processing batches; the completed PDF is still assembled in browser memory, so very large jobs may fail on low-memory phones. Keep the original PDF.`);
+   showResult(`Original: ${formatBytes(file.size)} · Output: ${formatBytes(bestBlob.size)} · ${reduction>0?reduction+"% smaller":reduction<0?Math.abs(reduction)+"% larger":"same size"}. ${targetBytes?(reached?"Target reached.":"Target not reached; this is the smallest attempted output."):""} Render: ${usedDpi} DPI · JPEG quality ${Math.round(usedQuality*100)}% · ${attemptedPasses} optimization pass(es) attempted. Note: processed in batches of up to ${pageBatchSize} pages; temporary canvas memory is released after each page and the browser yields between batches. Pages are rasterized, so text and interactive elements may no longer be selectable. Large PDFs (including files over 1,000 pages) are accepted, subject to available device memory and browser limits; there is no fixed input-file size cap. Jobs over 1,000 pages use device-specific batches (5 pages on mobile, 12 on desktop); the completed PDF is still assembled in browser memory, so very large jobs may fail on low-memory phones. Keep the original PDF.`);
   }else{
    const PDFLib=await loadPdfLib(),data=new Uint8Array(await file.arrayBuffer());
    const doc=await PDFLib.PDFDocument.load(data,{updateMetadata:false});
@@ -1163,6 +1227,7 @@ async function processPdfTools(){
      const dx=(w-old.width*scale)/2,dy=(h-old.height*scale)/2;
      page.scaleContent(scale,scale);page.scaleAnnotations(scale,scale);page.translateContent(dx,dy);page.setSize(w,h);
     }
+    if((index+1)%10===0){setStatus(`Resizing page ${index+1} of ${doc.getPageCount()}…`);await yieldToBrowser();}
    }
    const saved=await doc.save({useObjectStreams:true});
    outputBlob=new Blob([saved],{type:"application/pdf"});
@@ -1176,7 +1241,10 @@ async function processPdfTools(){
   if(mode==="pdfcompress")finishPdfProgress("ERROR");
   showResult("Could not process PDF: "+(err?.message||"unknown error"));
   setStatus("Error");
- }finally{$("processButton").disabled=false}
+ }finally{
+  if(pdfSource){try{await pdfSource.destroy()}catch(_){}}
+  $("processButton").disabled=false;
+ }
 }
 
 async function processImage(){
@@ -1187,9 +1255,10 @@ async function processImage(){
  if(m==="advanced"){showResult("This tool still needs a dedicated module and is not implemented yet.");return}
  if(["bgremove","upscale","enhance","restore","denoise","base64decode","pdf","multipdf","qr","split","sourcezip"].includes(m)){setStatus("Processing…");$("processButton").disabled=true;try{await processAdvanced(m);if(window.pixelToolkitTrack&&outputBlob)window.pixelToolkitTrack("image_process",{tool_name:currentTool.name,tool_mode:m})}catch(err){showResult("Could not process this file: "+(err?.message||"unknown error"));setStatus("Error")}finally{$("processButton").disabled=false}return;}
  setStatus("Processing…");$("processButton").disabled=true;
+ let workingCanvas=null,targetKbCanvases=[];
  try{
   if(["bulk","bulkaspect","bulkcompress","bulkconvert"].includes(m)){await processBatch(m);if(window.pixelToolkitTrack&&outputBlob)window.pixelToolkitTrack("image_process",{tool_name:currentTool.name,tool_mode:m});return;}
-  let c=document.createElement("canvas"),x=c.getContext("2d"),w=sourceImage.naturalWidth,h=sourceImage.naturalHeight;
+  let c=workingCanvas=document.createElement("canvas"),x=c.getContext("2d"),w=sourceImage.naturalWidth,h=sourceImage.naturalHeight;
   const get=(id,def)=>{const el=$(id);return el?el.value:def};
   const num=(id,def)=>Math.max(0,Number(get(id,def))||0);
   let outType="image/png",quality=.9;
@@ -1216,13 +1285,13 @@ async function processImage(){
   else if(m==="flip"){if(get("flipDirection","horizontal")==="horizontal"){x.translate(w,0);x.scale(-1,1)}else{x.translate(0,h);x.scale(1,-1)}x.drawImage(sourceImage,0,0)}
   else if(m==="adjust"){x.filter=`brightness(${num("brightness",100)}%) contrast(${num("contrast",100)}%)`;x.drawImage(sourceImage,0,0,w,h);x.filter="none"}
   else if(m==="blur"){x.filter=`blur(${Math.min(30,num("amount",4))}px)`;x.drawImage(sourceImage,0,0,w,h);x.filter="none"}
-  else if(m==="pixelate"){const block=Math.max(2,num("amount",12));const small=document.createElement("canvas");small.width=Math.max(1,Math.round(w/block));small.height=Math.max(1,Math.round(h/block));small.getContext("2d").drawImage(sourceImage,0,0,small.width,small.height);x.imageSmoothingEnabled=false;x.drawImage(small,0,0,w,h)}
+  else if(m==="pixelate"){const block=Math.max(2,num("amount",12));const small=document.createElement("canvas");try{small.width=Math.max(1,Math.round(w/block));small.height=Math.max(1,Math.round(h/block));const smallCtx=small.getContext("2d");if(!smallCtx)throw new Error("Unable to allocate a temporary canvas.");smallCtx.drawImage(sourceImage,0,0,small.width,small.height);x.imageSmoothingEnabled=false;x.drawImage(small,0,0,w,h)}finally{small.width=1;small.height=1}}
   else if(m==="text"||m==="watermark"||m==="meme"){x.drawImage(sourceImage,0,0,w,h);const fs=Math.max(10,num("fontSize",36));x.textAlign="center";x.font=`bold ${fs}px Arial`;x.lineWidth=Math.max(2,fs/8);x.strokeStyle=get("outlineColor","#111111");x.fillStyle=get("textColor","#ffffff");const text=get("overlayText","Your text");if(m==="meme"){x.textTransform="uppercase";x.strokeText(text.toUpperCase(),w/2,fs+8,w-20);x.fillText(text.toUpperCase(),w/2,fs+8,w-20);const bt=get("bottomText","");if(bt){x.strokeText(bt.toUpperCase(),w/2,h-14,w-20);x.fillText(bt.toUpperCase(),w/2,h-14,w-20)}}else{const y=m==="watermark"?h-20:Math.max(fs+8,h/2);x.strokeText(text,w/2,y,w-20);x.fillText(text,w/2,y,w-20)}}
-  else if(m==="logo"){const f=$("logoInput")?.files?.[0];if(!f){showResult("Choose an overlay/logo image first.");return}const logo=await createImageBitmap(f);x.drawImage(sourceImage,0,0,w,h);const lw=Math.max(1,w*num("logoSize",20)/100),lh=lw*logo.height/logo.width;x.globalAlpha=num("opacity",80)/100;x.drawImage(logo,w-lw-12,h-lh-12,lw,lh);x.globalAlpha=1}
-  else if(m==="collage"){const files=$("multiInput")?.files;if(!files||files.length<2){showResult("Choose at least two images.");return}const imgs=await Promise.all([...files].slice(0,8).map(f=>createImageBitmap(f)));const layout=get("collageLayout","horizontal");if(layout==="horizontal"){c.width=imgs.reduce((s,i)=>s+i.width,0);c.height=Math.max(...imgs.map(i=>i.height));x=c.getContext("2d");let px=0;imgs.forEach(i=>{x.drawImage(i,px,0);px+=i.width})}else if(layout==="vertical"){c.width=Math.max(...imgs.map(i=>i.width));c.height=imgs.reduce((s,i)=>s+i.height,0);x=c.getContext("2d");let py=0;imgs.forEach(i=>{x.drawImage(i,0,py);py+=i.height})}else{const cellW=Math.max(...imgs.map(i=>i.width)),cellH=Math.max(...imgs.map(i=>i.height));c.width=cellW*2;c.height=cellH*Math.ceil(imgs.length/2);x=c.getContext("2d");imgs.forEach((i,n)=>x.drawImage(i,(n%2)*cellW,Math.floor(n/2)*cellH,cellW,cellH))}}
+  else if(m==="logo"){const f=$("logoInput")?.files?.[0];if(!f){showResult("Choose an overlay/logo image first.");return}const logo=await createImageBitmap(f);try{x.drawImage(sourceImage,0,0,w,h);const lw=Math.max(1,w*num("logoSize",20)/100),lh=lw*logo.height/logo.width;x.globalAlpha=num("opacity",80)/100;x.drawImage(logo,w-lw-12,h-lh-12,lw,lh)}finally{x.globalAlpha=1;logo.close?.()}}
+  else if(m==="collage"){const files=$("multiInput")?.files;if(!files||files.length<2){showResult("Choose at least two images.");return}const imgs=[];try{for(const f of [...files].slice(0,8))imgs.push(await createImageBitmap(f));const layout=get("collageLayout","horizontal");if(layout==="horizontal"){c.width=imgs.reduce((s,i)=>s+i.width,0);c.height=Math.max(...imgs.map(i=>i.height));x=c.getContext("2d");let px=0;imgs.forEach(i=>{x.drawImage(i,px,0);px+=i.width})}else if(layout==="vertical"){c.width=Math.max(...imgs.map(i=>i.width));c.height=imgs.reduce((s,i)=>s+i.height,0);x=c.getContext("2d");let py=0;imgs.forEach(i=>{x.drawImage(i,0,py);py+=i.height})}else{const cellW=Math.max(...imgs.map(i=>i.width)),cellH=Math.max(...imgs.map(i=>i.height));c.width=cellW*2;c.height=cellH*Math.ceil(imgs.length/2);x=c.getContext("2d");imgs.forEach((i,n)=>x.drawImage(i,(n%2)*cellW,Math.floor(n/2)*cellH,cellW,cellH))}}finally{imgs.forEach(i=>{if(typeof i.close==="function")i.close()})}}
   else if(m==="base64"){const reader=new FileReader();reader.onload=()=>{const value=String(reader.result||"");showResult("Base64 data URL generated. Copy the complete value below.");const area=document.createElement("textarea");area.id="base64Output";area.value=value;area.rows=8;area.setAttribute("aria-label","Complete Base64 data URL");area.style.cssText="display:block;width:100%;min-height:160px;margin-top:10px;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:12px monospace;overflow-wrap:anywhere";const btn=document.createElement("button");btn.type="button";btn.className="primary-button";btn.textContent="Copy complete Base64";btn.style.marginTop="8px";btn.onclick=async()=>{try{await navigator.clipboard.writeText(value);btn.textContent="Copied"}catch(e){area.focus();area.select();try{document.execCommand("copy");btn.textContent="Copied"}catch(_){btn.textContent="Select and copy the text"}}};$("resultBox").append(area,btn);};reader.onerror=()=>showResult("Could not read this image as Base64.");reader.readAsDataURL(sourceFile);setStatus("Done");return}
   else if(m==="color"){showResult("Tap the image preview to sample a color.");return}
-  else if(m==="palette"){const sample=document.createElement("canvas");const sw=Math.min(w,180),sh=Math.max(1,Math.round(h*sw/w));sample.width=sw;sample.height=sh;const sc=sample.getContext("2d",{willReadFrequently:true});sc.drawImage(sourceImage,0,0,sw,sh);const data=sc.getImageData(0,0,sw,sh).data;const counts={};for(let i=0;i<data.length;i+=16){if(data[i+3]<32)continue;const key=[data[i],data[i+1],data[i+2]].map(v=>Math.min(255,Math.round(v/24)*24)).join(",");counts[key]=(counts[key]||0)+1}const top=Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,8);if(!top.length){showResult("No visible colors could be sampled from this image.");return}const chips=top.map(([rgb,count])=>{const [r,g,b]=rgb.split(",").map(Number);const hex="#"+[r,g,b].map(v=>v.toString(16).padStart(2,"0")).join("").toUpperCase();return `<span style="display:inline-flex;align-items:center;gap:7px;margin:5px;padding:6px 9px;border:1px solid var(--border);border-radius:8px"><i style="display:inline-block;width:24px;height:24px;border-radius:5px;background:${hex};border:1px solid #888"></i><code>${hex}</code><small>${count}</small></span>`}).join("");$("resultBox").innerHTML=`<strong>Sampled color palette</strong><div style="display:flex;flex-wrap:wrap;margin-top:8px">${chips}</div>`;$("resultBox").classList.remove("hidden");return}
+  else if(m==="palette"){const sample=document.createElement("canvas");try{const sw=Math.min(w,180),sh=Math.max(1,Math.round(h*sw/w));sample.width=sw;sample.height=sh;const sc=sample.getContext("2d",{willReadFrequently:true});if(!sc)throw new Error("Unable to allocate a canvas for color sampling.");sc.drawImage(sourceImage,0,0,sw,sh);const data=sc.getImageData(0,0,sw,sh).data;const counts={};for(let i=0;i<data.length;i+=16){if(data[i+3]<32)continue;const key=[data[i],data[i+1],data[i+2]].map(v=>Math.min(255,Math.round(v/24)*24)).join(",");counts[key]=(counts[key]||0)+1}const top=Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,8);if(!top.length){showResult("No visible colors could be sampled from this image.");return}const chips=top.map(([rgb,count])=>{const [r,g,b]=rgb.split(",").map(Number);const hex="#"+[r,g,b].map(v=>v.toString(16).padStart(2,"0")).join("").toUpperCase();return `<span style="display:inline-flex;align-items:center;gap:7px;margin:5px;padding:6px 9px;border:1px solid var(--border);border-radius:8px"><i style="display:inline-block;width:24px;height:24px;border-radius:5px;background:${hex};border:1px solid #888"></i><code>${hex}</code><small>${count}</small></span>`}).join("");$("resultBox").innerHTML=`<strong>Sampled color palette</strong><div style="display:flex;flex-wrap:wrap;margin-top:8px">${chips}</div>`;$("resultBox").classList.remove("hidden");}finally{sample.width=1;sample.height=1}return}
   else if(m==="inspect"){showResult(`Name: ${sourceFile.name}\nMIME: ${sourceFile.type||"unknown"}\nDimensions: ${sourceImage.naturalWidth} × ${sourceImage.naturalHeight}\nFile size: ${formatBytes(sourceFile.size)}\nEXIF fields depend on browser support.`);return}
   else {x.drawImage(sourceImage,sx,sy,sw,sh,0,0,w,h)}
   if(["compress","bulkcompress"].includes(m)||m==="targetkb"||["jpg","webp","png","whitebg","bgcolor","favicon"].includes(m)){
@@ -1235,9 +1304,10 @@ async function processImage(){
     let working=c, blob=await canvasBlob(working,outType,.92), qualityUsed=.92, scaleAttempts=0;
     // First search the full useful lossy-quality range. Canvas PNG ignores quality,
     // so the source is deliberately encoded as JPEG for this target-size tool.
-    for(let q=.88;q>=.08&&blob.size>target;q-=.04){
+    let qualityStep=0;for(let q=.88;q>=.08&&blob.size>target;q-=.04){
       const candidate=await canvasBlob(working,outType,q);
       if(candidate.size<blob.size){blob=candidate;qualityUsed=q;}
+      if(++qualityStep%3===0)await yieldToBrowser();
     }
     // If quality alone is insufficient, reduce dimensions gradually and retry
     // at a moderate quality. Keep the best (smallest) candidate at every step.
@@ -1246,15 +1316,19 @@ async function processImage(){
       const nw=Math.max(minDimension,Math.floor(working.width*ratio));
       const nh=Math.max(minDimension,Math.floor(working.height*ratio));
       if(nw===working.width&&nh===working.height)break;
-      const next=document.createElement("canvas");next.width=nw;next.height=nh;
+      const previous=working,next=document.createElement("canvas");targetKbCanvases.push(next);next.width=nw;next.height=nh;
       const nextCtx=next.getContext("2d");
-      if(!nextCtx)throw new Error("Unable to allocate a canvas for compression. Try a smaller image.");
-      nextCtx.fillStyle="#ffffff";nextCtx.fillRect(0,0,nw,nh);nextCtx.drawImage(working,0,0,nw,nh);
+      if(!nextCtx){next.width=1;next.height=1;throw new Error("Unable to allocate a canvas for compression. Try a smaller image.");}
+      nextCtx.fillStyle="#ffffff";nextCtx.fillRect(0,0,nw,nh);nextCtx.drawImage(previous,0,0,nw,nh);
       working=next;scaleAttempts++;
+      // The prior working canvas is no longer needed once the smaller copy exists.
+      if(previous!==c){previous.width=1;previous.height=1;}
+      await yieldToBrowser();
       let best=await canvasBlob(working,outType,.82),bestQ=.82;
-      for(let q=.78;q>=.08&&best.size>target;q-=.05){
+      let retryStep=0;for(let q=.78;q>=.08&&best.size>target;q-=.05){
         const candidate=await canvasBlob(working,outType,q);
         if(candidate.size<best.size){best=candidate;bestQ=q;}
+        if(++retryStep%3===0)await yieldToBrowser();
       }
       if(best.size<blob.size){blob=best;qualityUsed=bestQ;c=working;}
       else if(working.width<=minDimension||working.height<=minDimension)break;
@@ -1267,7 +1341,7 @@ async function processImage(){
   }
   $("downloadButton").disabled=false;$("downloadButton").textContent="Download output";setStatus("Done");if(window.pixelToolkitTrack&&outputBlob)window.pixelToolkitTrack("image_process",{tool_name:currentTool.name,tool_mode:m});
  }catch(err){showResult("Could not process this file: "+(err?.message||"unknown error"));setStatus("Error")}
- finally{$("processButton").disabled=false}
+ finally{for(const temp of targetKbCanvases){temp.width=1;temp.height=1}if(workingCanvas){workingCanvas.width=1;workingCanvas.height=1}$("processButton").disabled=false}
 }
 function downloadBatchItem(index){
  const item=batchOutputs[index];if(!item)return;
@@ -1285,7 +1359,23 @@ $("resultBox").addEventListener("click",e=>{
 $("processButton").onclick=processImage;
 $("resetButton").onclick=()=>{outputBlob=null;$("downloadButton").disabled=true;$("resultBox").classList.add("hidden");renderControls();setStatus(sourceImage?"Image loaded":"Ready")};
 $("downloadButton").onclick=()=>{if(!outputBlob)return;if(window.pixelToolkitTrack)window.pixelToolkitTrack("file_download",{tool_name:currentTool.name,download_type:"single"});const url=URL.createObjectURL(outputBlob);const a=document.createElement("a");a.href=url;a.download=outputName;a.click();setTimeout(()=>URL.revokeObjectURL(url),1500)};
-$("previewImage").onclick=e=>{if(currentTool.mode!=="color"||!sourceImage)return;const rect=e.target.getBoundingClientRect(),x=Math.floor((e.clientX-rect.left)/rect.width*sourceImage.naturalWidth),y=Math.floor((e.clientY-rect.top)/rect.height*sourceImage.naturalHeight);const c=document.createElement("canvas");c.width=sourceImage.naturalWidth;c.height=sourceImage.naturalHeight;const cx=c.getContext("2d",{willReadFrequently:true});cx.drawImage(sourceImage,0,0);const p=cx.getImageData(Math.min(c.width-1,x),Math.min(c.height-1,y),1,1).data;showResult(`RGB(${p[0]}, ${p[1]}, ${p[2]}) · HEX #${[p[0],p[1],p[2]].map(v=>v.toString(16).padStart(2,"0")).join("").toUpperCase()}`)};
+$("previewImage").onclick=e=>{
+ if(currentTool.mode!=="color"||!sourceImage)return;
+ const rect=e.target.getBoundingClientRect();
+ if(!rect.width||!rect.height)return;
+ const x=Math.floor((e.clientX-rect.left)/rect.width*sourceImage.naturalWidth);
+ const y=Math.floor((e.clientY-rect.top)/rect.height*sourceImage.naturalHeight);
+ let c=null;
+ try{
+  c=document.createElement("canvas");c.width=sourceImage.naturalWidth;c.height=sourceImage.naturalHeight;
+  const cx=c.getContext("2d",{willReadFrequently:true});
+  if(!cx)throw new Error("Unable to allocate a canvas for color sampling.");
+  cx.drawImage(sourceImage,0,0);
+  const p=cx.getImageData(Math.min(c.width-1,Math.max(0,x)),Math.min(c.height-1,Math.max(0,y)),1,1).data;
+  showResult(`RGB(${p[0]}, ${p[1]}, ${p[2]}) · HEX #${[p[0],p[1],p[2]].map(v=>v.toString(16).padStart(2,"0")).join("").toUpperCase()}`);
+ }catch(err){showResult("Could not sample this color: "+(err?.message||"unknown error"))}
+ finally{if(c){c.width=1;c.height=1}}
+};
 search.oninput=()=>renderGrid(null,search.value);
 $("themeToggle").onclick=()=>document.body.classList.toggle("dark");
 const menuToggle=$("menuToggle"),topMenu=$("topMenu");
