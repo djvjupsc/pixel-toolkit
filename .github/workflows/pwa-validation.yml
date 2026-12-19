@@ -28,3 +28,6 @@ jobs:
 
       - name: Validate inline JavaScript syntax
         run: node scripts/validate-inline-js.mjs
+
+      - name: Run EXIF parser and metadata-removal regression tests
+        run: node --test tests/exif-tools.test.cjs
