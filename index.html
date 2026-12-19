@@ -1255,6 +1255,29 @@ async function processImage(){
  if(m==="pdfcompress"||m==="pdfpagesize"){await processPdfTools();return;}
  if(m==="pdf2img") {setStatus("Loading PDF…");$("processButton").disabled=true;try{await processPdfPageToImage();if(window.pixelToolkitTrack)window.pixelToolkitTrack("image_process",{tool_name:currentTool.name,tool_mode:m})}catch(err){showResult("Could not convert PDF: "+(err?.message||"unknown error"));setStatus("Error")}finally{$("processButton").disabled=false}return;}
  if(!sourceImage||!sourceFile){showResult("Choose an image first.");return}
+ if(m==="exifread"||m==="exifremove"){
+  setStatus("Reading metadata…");$("processButton").disabled=true;
+  try{
+   const bytes=await sourceFile.arrayBuffer(),info=window.PixelToolkitExif.inspect(bytes,sourceFile.type);
+   if(m==="exifread"){
+    const entries=Object.entries(info.metadata);
+    showResult(entries.length?entries.map(([k,v])=>k+": "+(Array.isArray(v)?v.join(", "):v)).join("\n"):"No EXIF metadata was found in this file.");
+    setStatus("EXIF inspection complete");
+   }else{
+    const result=window.PixelToolkitExif.strip(bytes,sourceFile.type);
+    const verify=window.PixelToolkitExif.inspect(await result.blob.arrayBuffer(),sourceFile.type);
+    if(Object.keys(verify.metadata).length)throw new Error("Verification failed: EXIF fields remain in the output.");
+    outputBlob=result.blob;
+    const ext=info.format==="JPEG"?"jpg":info.format.toLowerCase();
+    outputName=(sourceFile.name||"image").replace(/\.[^.]+$/,"")+"-metadata-removed."+ext;
+    showResult(result.removed?("Removed "+result.removed+" EXIF metadata block(s). Verification passed; image data was not re-encoded."):"No EXIF block was present. The original image data was preserved.");
+    $("downloadButton").disabled=false;$("downloadButton").textContent="Download output";setStatus("Done");
+   }
+   if(window.pixelToolkitTrack)window.pixelToolkitTrack("image_process",{tool_name:currentTool.name,tool_mode:m});
+  }catch(err){showResult("Could not process image metadata: "+(err?.message||"unknown error"));setStatus("Error")}
+  finally{$("processButton").disabled=false}
+  return;
+ }
  if(m==="advanced"){showResult("This tool still needs a dedicated module and is not implemented yet.");return}
  if(["bgremove","upscale","enhance","restore","denoise","base64decode","pdf","multipdf","qr","split","sourcezip"].includes(m)){setStatus("Processing…");$("processButton").disabled=true;try{await processAdvanced(m);if(window.pixelToolkitTrack&&outputBlob)window.pixelToolkitTrack("image_process",{tool_name:currentTool.name,tool_mode:m})}catch(err){showResult("Could not process this file: "+(err?.message||"unknown error"));setStatus("Error")}finally{$("processButton").disabled=false}return;}
  setStatus("Processing…");$("processButton").disabled=true;
